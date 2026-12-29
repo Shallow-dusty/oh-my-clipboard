@@ -46,6 +46,7 @@ struct ThemeMenu: View {
   }
 }
 struct OhMyClipboardRoot: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @ObservedObject var shelf: Shelf
   var body: some View {
     Group {
@@ -56,8 +57,8 @@ struct OhMyClipboardRoot: View {
       case .dial: DialPanelView(shelf: shelf).clipShape(RoundedRectangle(cornerRadius: 15))
       }
     }
-    .allowsHitTesting(shelf.pendingClear == nil)
-    .accessibilityHidden(shelf.pendingClear != nil)
+    .allowsHitTesting(!shelf.confirming)
+    .accessibilityHidden(shelf.confirming)
     .overlay(alignment: .top) {
       if !shelf.welcome {
         PanelGrip(
@@ -69,8 +70,24 @@ struct OhMyClipboardRoot: View {
     }
     .overlay {
       if let request = shelf.pendingClear {
-        ClearConfirmation(shelf: shelf, request: request)
+        RemovalConfirmation(
+          shelf: shelf, title: request.title, detail: request.detail, action: request.kind.rawValue
+        ) { shelf.confirmClear() }
+        .transition(
+          reduced
+            ? .opacity
+            : .scale(scale: 0.965, anchor: .init(x: 0.76, y: 0.29)).combined(with: .opacity))
+      } else if let id = shelf.confirmUnstar {
+        RemovalConfirmation(
+          shelf: shelf, title: "取消这条收藏？", detail: "分组、别名和收藏快捷位也会移除。内容仍在历史中，固定状态不变。", action: "取消收藏"
+        ) {
+          shelf.confirmUnstar = nil
+          shelf.star(id)
+        }
       }
-    }
+    }.animation(
+      reduced || !shelf.confirming || shelf.theme != .glass
+        ? nil : .spring(response: 0.24, dampingFraction: 0.87),
+      value: shelf.confirming)
   }
 }

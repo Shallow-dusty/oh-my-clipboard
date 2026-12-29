@@ -83,18 +83,7 @@ struct TakeList<Actions: View>: View {
             Image(systemName: TakeTheme.symbol(clip)).foregroundStyle(TakeTheme.tone(clip))
             Text(TakeTheme.kind(clip)).font(.system(size: 12, weight: .medium))
             Spacer()
-            Button {
-              shelf.edit(clip.id) { $0.pinned.toggle() }
-            } label: {
-              Image(systemName: clip.pinned ? "pin.fill" : "pin").frame(width: 20, height: 20)
-                .foregroundStyle(clip.pinned ? TakeTheme.cherry : Color.secondary)
-            }.help(clip.pinned ? "取消固定 ⌘P" : "固定 ⌘P")
-            Button {
-              shelf.star(clip.id)
-            } label: {
-              Image(systemName: clip.starred ? "star.fill" : "star").frame(width: 20, height: 20)
-                .foregroundStyle(clip.starred ? Color.orange : Color.secondary)
-            }.help(clip.starred ? "取消收藏 ⌘D" : "收藏 ⌘D")
+            ItemActions(shelf: shelf, clip: clip, compact: true) { actions(clip) }
           }.font(.system(size: 14))
           Button {
             use(clip)
@@ -146,8 +135,7 @@ struct TakeList<Actions: View>: View {
             ).lineLimit(1).truncationMode(.tail)
             HStack(spacing: 6) {
               Text(c.origin).lineLimit(1)
-              if c.pinned { Image(systemName: "pin.fill").foregroundStyle(TakeTheme.cherry) }
-              if c.starred { Image(systemName: "star.fill").foregroundStyle(.orange) }
+
             }.font(.system(size: 10.5)).foregroundStyle(.secondary)
           }
           Spacer(minLength: 0)
@@ -156,11 +144,7 @@ struct TakeList<Actions: View>: View {
           }
         }.contentShape(Rectangle()).frame(maxWidth: .infinity).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityLabel("取用 " + c.title)
-      Menu {
-        actions(c)
-      } label: {
-        Image(systemName: "ellipsis")
-      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }
     }
     .padding(.horizontal, 9).frame(height: 44)
     .background(

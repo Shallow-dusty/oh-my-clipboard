@@ -120,14 +120,22 @@ final class QuickWindow: NSPanel {
     }
     let frame = panel.frame
     let bounds = panel.screen?.visibleFrame ?? screenBounds
-    let width = min(360, bounds.width - 20)
-    let height = min(270, bounds.height - 20)
-    var x = frame.maxX + 8
-    if x + width > bounds.maxX { x = frame.minX - width - 8 }
-    if x < bounds.minX { x = bounds.maxX - width - 6 }
-    let y = max(bounds.minY + 6, min(frame.midY - height / 2, bounds.maxY - height - 6))
-    detail.contentView = NSHostingView(rootView: DetailView(item: c, clear: shelf.clearGlass))
-    detail.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    let target: NSRect
+    if shelf.theme == .glass && shelf.reel, let png = c.png, let image = NSImage(data: png) {
+      target = FilmLayout.preview(image: image.size, panel: frame, screen: bounds)
+    } else {
+      let width = min(360, bounds.width - 20)
+      let height = min(270, bounds.height - 20)
+      var x = frame.maxX + 8
+      if x + width > bounds.maxX { x = frame.minX - width - 8 }
+      if x < bounds.minX { x = bounds.maxX - width - 6 }
+      let y = max(bounds.minY + 6, min(frame.midY - height / 2, bounds.maxY - height - 6))
+      target = NSRect(x: x, y: y, width: width, height: height)
+    }
+    let view = NSHostingView(rootView: DetailView(item: c, clear: shelf.clearGlass))
+    view.sizingOptions = []
+    detail.contentView = view
+    detail.setFrame(target, display: true)
     if detail.parent == nil { panel.addChildWindow(detail, ordered: .above) }
     detail.orderFront(nil)
   }
@@ -309,7 +317,7 @@ final class QuickWindow: NSPanel {
         }
         return true
       }
-      if self.shelf.pendingClear != nil { return true }
+      if self.shelf.confirming { return true }
       if self.shelf.welcome || self.shelf.editing { return false }
       let flags = e.modifierFlags.intersection([.command, .control, .option, .shift])
       if (flags == .command && e.keyCode == 16)
@@ -334,7 +342,7 @@ final class QuickWindow: NSPanel {
           return true
         }
         if e.keyCode == 2, let id = self.shelf.selected {
-          self.shelf.star(id)
+          self.shelf.requestFavorite(id)
           return true
         }
       }

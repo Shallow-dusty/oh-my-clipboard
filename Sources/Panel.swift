@@ -5,7 +5,6 @@ struct PanelView: View {
   @ObservedObject var shelf: Shelf
   @FocusState private var focus: Field?
   enum Field { case search, edit }
-  @Namespace private var tab
   @Environment(\.accessibilityReduceMotion) var reduced
   var motion: Animation? { reduced ? nil : .spring(response: 0.29, dampingFraction: 0.86) }
   var current: Clip? { shelf.found.first { $0.id == shelf.selected } }
@@ -20,7 +19,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
           header
           Divider().padding(.horizontal, 16)
-          if shelf.editing && shelf.pendingClear == nil { editor } else { filters }
+          if shelf.editing && !shelf.confirming { editor } else { filters }
           if shelf.found.isEmpty {
             empty
           } else if shelf.reel {
@@ -61,47 +60,41 @@ struct PanelView: View {
     .onChange(of: shelf.preview) { _, id in shelf.onReveal?(shelf.items.first { $0.id == id }) }
   }
   var header: some View {
-    HStack(spacing: 10) {
-      Image(systemName: "magnifyingglass").font(.system(size: 19, weight: .medium)).foregroundStyle(
-        .secondary)
-      TextField(shelf.board ? "搜索收藏" : "搜索剪贴板", text: $shelf.query)
-        .textFieldStyle(.plain).font(.system(size: 18)).focused($focus, equals: .search)
-        .disabled(shelf.editing).onSubmit { shelf.choose() }
-      if !shelf.query.isEmpty {
-        Button {
-          shelf.query = ""
-          focus = .search
-        } label: {
-          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).font(.system(size: 15))
-        }
-        .accessibilityLabel("清除搜索").transition(.scale.combined(with: .opacity))
-      }
-      HStack(spacing: 0) {
-        ForEach(ClipStyle.allCases) { style in
-          let active = style == shelf.style
+    HStack(spacing: 12) {
+      HStack(spacing: 9) {
+        Image(systemName: "magnifyingglass")
+          .font(.system(size: 17, weight: .medium))
+          .foregroundStyle(shelf.query.isEmpty ? Color.secondary : Color.accentColor)
+        TextField(shelf.board ? "搜索收藏" : "搜索剪贴板", text: $shelf.query)
+          .textFieldStyle(.plain).font(.system(size: 16)).focused($focus, equals: .search)
+          .disabled(shelf.editing).onSubmit { shelf.choose() }
+        if !shelf.query.isEmpty {
           Button {
-            shelf.cancelEdits()
-            withAnimation(motion) { shelf.switchTo(style) }
+            shelf.query = ""
+            focus = .search
           } label: {
-            Image(systemName: style.symbol).font(.system(size: 14, weight: .medium))
-              .symbolVariant(active && style == .board ? .fill : .none)
-              .foregroundStyle(active ? Color.primary : Color.secondary)
-              .frame(width: 37, height: 27).background {
-                if active {
-                  Capsule().fill(.background.opacity(0.72)).shadow(
-                    color: .black.opacity(0.11), radius: 2, y: 1
-                  ).matchedGeometryEffect(id: "mode", in: tab)
-                }
-              }.contentShape(Capsule())
-          }.help(style.label).accessibilityLabel(style.label).accessibilityAddTraits(
-            active ? .isSelected : [])
+            Image(systemName: "xmark.circle.fill").font(.system(size: 14)).frame(
+              width: 24, height: 24)
+          }
+          .buttonStyle(GlassTool(stretch: false)).accessibilityLabel("清除搜索")
+          .transition(
+            reduced ? .opacity : .scale(scale: 0.42, anchor: .trailing).combined(with: .opacity))
         }
-      }.padding(3).background(.primary.opacity(0.065), in: Capsule())
-    }.padding(.leading, 19).padding(.trailing, 13).frame(height: 59)
+      }
+      .padding(.leading, 13).padding(.trailing, 7).frame(height: 35)
+      .background { GlassTrack() }
+      .overlay(
+        Capsule().strokeBorder(
+          Color.accentColor.opacity(focus == .search && !shelf.query.isEmpty ? 0.64 : 0),
+          lineWidth: 1.2
+        ).allowsHitTesting(false)
+      )
       .animation(motion, value: shelf.query.isEmpty)
+      GlassSwitcher(shelf: shelf)
+    }.padding(.horizontal, 14).padding(.top, 8).frame(height: shelf.reel ? 55 : 59)
   }
   var filters: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 5) {
       Menu {
         ForEach(shelf.board ? ["收藏"] : shelf.base, id: \.self) { s in
           Button {
@@ -140,13 +133,13 @@ struct PanelView: View {
             shelf.turnPage(-1)
           } label: {
             Image(systemName: "chevron.left")
-          }.disabled(n == 0).accessibilityLabel("上一页")
+          }.buttonStyle(GlassTool()).disabled(n == 0).accessibilityLabel("上一页")
           Text("\(n+1) / \(count)").monospacedDigit()
           Button {
             shelf.turnPage(1)
           } label: {
             Image(systemName: "chevron.right")
-          }.disabled(n + 1 >= count).accessibilityLabel("下一页")
+          }.buttonStyle(GlassTool()).disabled(n + 1 >= count).accessibilityLabel("下一页")
         }
       } else {
         ForEach(["图片", "链接", "固定"], id: \.self) { s in
@@ -154,16 +147,17 @@ struct PanelView: View {
             shelf.filter(shelf.scope == s ? "最近" : s)
           } label: {
             Image(systemName: s == "图片" ? "photo" : s == "链接" ? "link" : "pin")
-              .font(.system(size: 13, weight: .medium)).frame(width: 25, height: 24)
-              .foregroundStyle(shelf.scope == s ? Color.accentColor : Color.secondary)
-              .background(
-                shelf.scope == s ? Color.accentColor.opacity(0.13) : .clear, in: Capsule())
-          }.help(s).accessibilityLabel("筛选" + s)
+              .font(.system(size: 13, weight: .medium)).frame(width: 31, height: 26)
+              .symbolVariant(shelf.scope == s ? .fill : .none)
+          }.buttonStyle(GlassTool(selected: shelf.scope == s)).help(s)
+            .accessibilityAddTraits(shelf.scope == s ? .isSelected : [])
+            .accessibilityLabel("筛选" + s)
         }
       }
       Divider().frame(height: 14)
       ClearButton(shelf: shelf)
-    }.foregroundStyle(.secondary).frame(height: 36).padding(.leading, 19).padding(.trailing, 10)
+    }.foregroundStyle(.secondary).frame(height: shelf.reel ? 32 : 36).padding(.leading, 19).padding(
+      .trailing, 10)
   }
   @ViewBuilder var editor: some View {
     HStack(spacing: 10) {
@@ -189,12 +183,13 @@ struct PanelView: View {
         }.foregroundStyle(.red)
       }
       Button("取消") { shelf.cancelEdits() }
-    }.padding(.horizontal, 17).frame(height: 36)
+    }.padding(.horizontal, 17).frame(height: shelf.reel ? 32 : 36)
   }
   var empty: some View {
     VStack(spacing: 10) {
       Image(
-        systemName: shelf.query.isEmpty ? (shelf.board ? "star" : "clipboard") : "magnifyingglass"
+        systemName: shelf.query.isEmpty
+          ? (shelf.board ? "bookmark" : "clipboard") : "magnifyingglass"
       ).font(.system(size: 32, weight: .light)).foregroundStyle(.secondary)
       Text(
         !shelf.query.isEmpty
@@ -210,7 +205,7 @@ struct PanelView: View {
           shelf.filter(shelf.board ? "收藏" : "最近")
         }.foregroundStyle(.tint)
       } else if shelf.board {
-        Text("右键点按一条记录，选择「收藏」。").foregroundStyle(.secondary)
+        Text("点记录旁的书签即可收藏。").foregroundStyle(.secondary)
       } else if !shelf.paused {
         Text("新复制的文字和截图会出现在这里。").foregroundStyle(.secondary)
       }
@@ -221,7 +216,7 @@ struct PanelView: View {
     Button("快速查看") { shelf.preview = c.id }
     Divider()
     Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
-    Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.star(c.id) }
+    Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Button("命名并收藏…") {
       shelf.nickname = c.alias ?? ""
       shelf.naming = c.id
@@ -259,7 +254,7 @@ struct PanelView: View {
         hovered = c.id
         shelf.selected = c.id
         pending?.cancel()
-        if c.image && !shelf.board {
+        if c.image && shelf.style == .list {
           pending = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(460))
             if !Task.isCancelled && hovered == c.id && shelf.selected == c.id && !shelf.editing {
@@ -270,7 +265,7 @@ struct PanelView: View {
       } else if hovered == c.id {
         hovered = nil
         pending?.cancel()
-        if shelf.preview == c.id { shelf.preview = nil }
+        if !shelf.reel && shelf.preview == c.id { shelf.preview = nil }
       }
     }
   }
@@ -278,13 +273,8 @@ struct PanelView: View {
     Text(n < 9 ? "⌘\(n+1)" : "").id(n).font(.system(size: 11, weight: .medium)).monospacedDigit()
       .foregroundStyle(.secondary)
   }
-  func flags(_ c: Clip) -> some View {
-    HStack(spacing: 6) {
-      if c.pinned {
-        Image(systemName: "pin.fill").foregroundStyle(.orange).rotationEffect(.degrees(35))
-      }
-      if c.starred && !c.pinned { Image(systemName: "star.fill").foregroundStyle(.yellow) }
-    }.font(.system(size: 11))
+  func tools(_ c: Clip, compact: Bool = false) -> some View {
+    ItemActions(shelf: shelf, clip: c, compact: compact) { actions(c) }
   }
   var list: some View {
     ScrollViewReader { reader in
@@ -292,22 +282,23 @@ struct PanelView: View {
         LazyVStack(spacing: 1) {
           ForEach(Array(shelf.found.enumerated()), id: \.element.id) { i, c in
             let active = c.id == shelf.selected
-            entry(c) {
-              HStack(spacing: 10) {
-                Mark(c: c)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(c.title).lineLimit(1).truncationMode(c.isLink ? .middle : .tail)
-                    .font(
-                      .system(size: 13.5, weight: .medium, design: c.code ? .monospaced : .default))
-                  Text(c.hint).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                flags(c)
-                hotkey(i).frame(width: 25)
-              }.padding(.horizontal, 11).frame(height: 49)
-                .background(
-                  active ? Color.accentColor.opacity(shelf.clearGlass ? 0.38 : 0.16) : .clear,
-                  in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            }.id(c.id)
+            HStack(spacing: 3) {
+              entry(c) {
+                HStack(spacing: 10) {
+                  Mark(c: c)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).lineLimit(1).truncationMode(c.isLink ? .middle : .tail)
+                      .font(
+                        .system(
+                          size: 13.5, weight: .medium, design: c.code ? .monospaced : .default))
+                    Text(c.hint).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                  }.frame(maxWidth: .infinity, alignment: .leading)
+                  hotkey(i).frame(width: 26)
+                }.padding(.leading, 11).padding(.trailing, 4).frame(height: 49)
+              }
+              tools(c).padding(.trailing, 6)
+            }.background { GlassTile(selected: active, radius: 13, row: true) }
+              .id(c.id)
           }
         }.padding(.horizontal, 9).padding(.bottom, 5)
       }.onChange(of: shelf.selected) { _, id in if let id, hovered != id { reader.scrollTo(id) } }
@@ -319,27 +310,28 @@ struct PanelView: View {
   var film: some View {
     ScrollViewReader { reader in
       ScrollView(.horizontal) {
-        LazyHStack(spacing: 12) {
+        LazyHStack(spacing: FilmLayout.gap) {
           ForEach(Array(shelf.found.enumerated()), id: \.element.id) { i, c in
             entry(c) {
-              VStack(spacing: 8) {
-                ContentPreview(c: c).padding(c.image ? 2 : 10).frame(width: 181, height: 132)
-                  .background(.background.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
-                  .overlay(
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(
-                      shelf.selected == c.id ? Color.accentColor : .clear, lineWidth: 2))
-                HStack {
-                  flags(c)
-                  Text(c.alias ?? c.origin).lineLimit(1)
-                  Spacer()
-                  hotkey(i)
-                }.font(.callout).padding(.horizontal, 5)
-              }.frame(width: 181)
-            }.id(c.id)
+              FilmTile(
+                clip: c, selected: shelf.selected == c.id, hovered: hovered == c.id)
+            }
+            .accessibilityHint(i < 9 ? "⌘\(i+1) 取用" : "")
+            .overlay(alignment: .bottomTrailing) { tools(c, compact: true).offset(y: 4) }
+            .id(c.id)
           }
-        }.padding(.horizontal, 16)
-      }.onChange(of: shelf.selected) { _, id in if let id, hovered != id { reader.scrollTo(id) } }
-        .onAppear { if let id = shelf.selected { reader.scrollTo(id) } }
+        }.scrollTargetLayout().frame(height: FilmLayout.stripHeight)
+      }
+      .scrollIndicators(.never)
+      .contentMargins(.horizontal, FilmLayout.inset, for: .scrollContent)
+      .scrollTargetBehavior(.viewAligned)
+      .frame(minHeight: 0, maxHeight: .infinity)
+      .onChange(of: shelf.selected) { _, id in
+        if let id, hovered != id { reader.scrollTo(id) }
+      }
+      .onAppear {
+        if let id = shelf.selected, id != shelf.found.first?.id { reader.scrollTo(id) }
+      }
     }
   }
   var board: some View {
@@ -350,23 +342,35 @@ struct PanelView: View {
     ) {
       ForEach(0..<9, id: \.self) { i in
         if all.indices.contains(start + i), let c = all[start + i] {
-          entry(c) {
-            VStack(alignment: .leading, spacing: 5) {
-              HStack {
-                Mark(c: c)
-                Spacer()
-                flags(c)
-                hotkey(i)
-              }
-              Text(c.title).lineLimit(2).multilineTextAlignment(.leading).font(
-                .system(size: 13, weight: .medium))
+          VStack(spacing: 0) {
+            entry(c) {
+              Group {
+                if let data = c.png, let photo = NSImage(data: data) {
+                  GeometryReader { g in
+                    Image(nsImage: photo).resizable().scaledToFill()
+                      .frame(width: g.size.width, height: g.size.height)
+                      .clipped().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                  }
+                } else {
+                  HStack(spacing: 6) {
+                    Mark(c: c)
+                    Text(c.title).lineLimit(3).multilineTextAlignment(.leading)
+                      .font(
+                        .system(size: 12, weight: .medium, design: c.code ? .monospaced : .default)
+                      )
+                      .frame(maxWidth: .infinity, alignment: .leading)
+                  }.padding(.horizontal, 3)
+                }
+              }.frame(maxWidth: .infinity).frame(height: 60)
+            }
+            HStack(spacing: 2) {
+              hotkey(i)
               Spacer(minLength: 0)
-            }.padding(11).frame(maxWidth: .infinity).frame(height: 98)
-              .background(.background.opacity(0.31), in: RoundedRectangle(cornerRadius: 15))
-              .overlay(
-                RoundedRectangle(cornerRadius: 15).strokeBorder(
-                  shelf.selected == c.id ? Color.accentColor : .clear, lineWidth: 2))
-          }.id("slot-\(start+i)-\(c.id)").accessibilityValue("⌘\(i+1)")
+              tools(c, compact: true)
+            }.padding(.leading, 6).padding(.trailing, 2).frame(height: 28)
+          }.padding(5).frame(maxWidth: .infinity).frame(height: 98)
+            .background { GlassTile(selected: shelf.selected == c.id, radius: 15) }
+            .id("slot-\(start+i)-\(c.id)")
         } else {
           Text("⌘\(i+1)").foregroundStyle(.tertiary).frame(maxWidth: .infinity).frame(height: 98)
             .background(.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 15))
@@ -374,51 +378,56 @@ struct PanelView: View {
       }
     }.id(all.map { $0?.id }).padding(.horizontal, 13).frame(maxHeight: .infinity, alignment: .top)
   }
+  private var actionLabel: String {
+    if shelf.sample { return "选取" }
+    return shelf.feedback.hasPrefix("单击粘贴") ? "粘贴" : "复制"
+  }
   var footer: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 6) {
       if !shelf.message.isEmpty {
-        Text(shelf.message).foregroundStyle(.red).lineLimit(1)
+        Text(shelf.message).foregroundStyle(.red).lineLimit(1).help(shelf.message)
       } else if !shelf.notice.isEmpty {
-        Label(shelf.notice, systemImage: "checkmark.circle.fill").foregroundStyle(.tint).lineLimit(
-          1)
+        Label(shelf.notice, systemImage: "checkmark.circle.fill").lineLimit(1)
       } else if shelf.sample {
         Button {
           shelf.onLive?()
         } label: {
-          Label("示例模式", systemImage: "play.circle")
-        }.help("切换到实际使用")
+          Label("示例模式", systemImage: "play.circle").padding(.horizontal, 9).frame(height: 29)
+        }.buttonStyle(GlassTool()).help("切换到实际使用")
       } else {
         Button {
           shelf.onToggle?()
         } label: {
           Label(
             shelf.paused ? "开始记录" : "暂停记录",
-            systemImage: shelf.paused ? "play.circle" : "pause.circle")
-        }
+            systemImage: shelf.paused ? "play.circle.fill" : "pause.circle"
+          )
+          .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+          .padding(.horizontal, 9).frame(height: 29)
+        }.buttonStyle(GlassTool(selected: shelf.paused))
       }
-      Spacer(minLength: 3)
+      Spacer(minLength: 0)
       if let c = current {
         Button {
           shelf.preview = shelf.preview == nil ? c.id : nil
         } label: {
-          Image(systemName: "eye")
-        }.help("快速查看  ⌘Y").accessibilityLabel("快速查看")
+          Image(systemName: "eye").font(.system(size: 14)).frame(width: 31, height: 29)
+        }.buttonStyle(GlassTool(selected: shelf.preview != nil)).help("快速查看  ⌘Y")
+          .accessibilityLabel("快速查看")
         Menu {
           actions(c)
         } label: {
-          Image(systemName: "ellipsis.circle")
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("更多操作")
-        Divider().frame(height: 13)
-        Text(shelf.sample ? "选取" : (shelf.feedback.hasPrefix("单击粘贴") ? "粘贴" : "复制"))
-        Image(systemName: "return").font(.system(size: 11, weight: .semibold))
+          Image(systemName: "ellipsis.circle").font(.system(size: 14)).frame(width: 26, height: 28)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().modifier(MenuGleam())
+          .accessibilityLabel("更多操作")
       }
       if !shelf.sample {
-        Divider().frame(height: 13)
         Button {
           shelf.onCapture?()
         } label: {
-          Image(systemName: "camera.viewfinder")
-        }.help("区域截屏").accessibilityLabel("区域截屏")
+          Image(systemName: "camera.viewfinder").font(.system(size: 15, weight: .medium)).frame(
+            width: 31, height: 29)
+        }.buttonStyle(GlassTool()).help("区域截屏").accessibilityLabel("区域截屏")
       }
       Menu {
         ThemeMenu(shelf: shelf)
@@ -430,8 +439,22 @@ struct PanelView: View {
         Divider()
         Button("退出 OhMyClipboard") { shelf.onQuit?() }
       } label: {
-        Image(systemName: "gearshape")
-      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("设置")
-    }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 19).frame(height: 41)
+        Image(systemName: "gearshape").font(.system(size: 14)).frame(width: 26, height: 28)
+      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().modifier(MenuGleam())
+        .accessibilityLabel("设置")
+      if current != nil {
+        Divider().frame(height: 14).padding(.horizontal, 3)
+        Button {
+          shelf.choose(NSEvent.modifierFlags.contains(.option))
+        } label: {
+          HStack(spacing: 6) {
+            Text(actionLabel).fontWeight(.semibold)
+            Image(systemName: "return").font(.system(size: 10, weight: .semibold))
+          }.frame(width: 72, height: 29).contentShape(Capsule())
+        }.buttonStyle(GlassTool(selected: true, raised: true))
+          .disabled(shelf.editing)
+          .help("取用选中内容 · ⌥ 点击只复制")
+      }
+    }.font(.system(size: 12)).padding(.horizontal, 13).frame(height: shelf.reel ? 37 : 43)
   }
 }

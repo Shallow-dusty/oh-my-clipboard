@@ -33,15 +33,7 @@ struct ClassicPanelView: View {
     }
     Divider()
     Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
-    Button(c.starred ? "取消收藏并移出分组" : "收藏") {
-      shelf.edit(c.id) { item in
-        item.starred.toggle()
-        if !item.starred {
-          item.folders = []
-          item.alias = nil
-        }
-      }
-    }
+    Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Menu("收藏分组") {
       ForEach(shelf.groups, id: \.self) { g in
         Button((c.folders.contains(g) ? "✓  " : "") + g) { shelf.toggleFolder(c.id, g) }
@@ -69,7 +61,7 @@ struct ClassicPanelView: View {
             HStack {
               Text(c.origin).lineLimit(1)
               Spacer()
-              flags(c)
+              Color.clear.frame(width: 64, height: 1)
             }.font(.caption)
           }.frame(width: 166)
         } else {
@@ -87,17 +79,16 @@ struct ClassicPanelView: View {
               }.foregroundStyle(.secondary).font(.caption)
             }
             Spacer(minLength: 1)
-            flags(c)
+
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
       }.buttonStyle(.plain).accessibilityLabel("粘贴 " + c.title)
-      if !shelf.reel {
-        Menu {
-          actions(c)
-        } label: {
-          Image(systemName: "ellipsis")
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-      }
+        .overlay(alignment: .bottomTrailing) {
+          if shelf.reel {
+            ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.offset(y: 4)
+          }
+        }
+      if !shelf.reel { ItemActions(shelf: shelf, clip: c) { actions(c) } }
     }
     .padding(.horizontal, 9).padding(.vertical, 7).background(
       active ? Color.accentColor.opacity(0.17) : Color.clear, in: RoundedRectangle(cornerRadius: 8)
@@ -125,10 +116,6 @@ struct ClassicPanelView: View {
       ClassicSwatch(item: c, large: true).frame(width: 330, height: 225).padding(6)
         .allowsHitTesting(false)
     }.id(c.id)
-  }
-  @ViewBuilder func flags(_ c: Clip) -> some View {
-    if c.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary) }
-    if c.starred { Image(systemName: "star.fill").font(.caption).foregroundStyle(Color.orange) }
   }
   var body: some View {
     VStack(spacing: 0) {

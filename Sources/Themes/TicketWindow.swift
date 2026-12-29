@@ -63,17 +63,16 @@ struct TicketPanelView: View {
   private var muted: Color { dark ? Color(rgb: 0xbcbcb9) : Color(rgb: 0x646462) }
   private var selectedSurface: Color { dark ? Color(rgb: 0x464647) : .white }
   private var names: [String: String] {
-    ["最近": "clock.arrow.circlepath", "图片": "photo.on.rectangle.angled", "固定": "pin", "收藏": "star"]
+    [
+      "最近": "clock.arrow.circlepath", "图片": "photo.on.rectangle.angled", "固定": "pin",
+      "收藏": "bookmark",
+    ]
   }
   private func act(_ fn: () -> Void) { withAnimation(spring, fn) }
   private func flag(_ c: Clip, star: Bool) {
-    if star && c.starred && (c.alias != nil || !c.folders.isEmpty) {
-      shelf.confirmUnstar = c.id
-      return
-    }
     stopHover()
     act {
-      if star { shelf.star(c.id) } else { shelf.pin(c.id) }
+      if star { shelf.requestFavorite(c.id) } else { shelf.pin(c.id) }
     }
   }
   private func paste(_ c: Clip) {
@@ -292,19 +291,6 @@ struct TicketPanelView: View {
       .foregroundStyle(muted).frame(width: 31, height: 21).background(
         .primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
   }
-  private func rowAction(_ c: Clip, star: Bool) -> some View {
-    let on = star ? c.starred : c.pinned
-    let title = star ? (on ? "取消收藏" : "收藏") : (on ? "取消固定" : "固定")
-    return Button {
-      flag(c, star: star)
-    } label: {
-      Image(systemName: (star ? "star" : "pin") + (on ? ".fill" : ""))
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(on ? accent : muted)
-        .symbolEffect(.bounce, value: on && !reduce)
-        .frame(width: 23, height: 30).contentShape(Rectangle())
-    }.buttonStyle(PressPaper()).help(title).accessibilityLabel(title)
-  }
   private func row(_ c: Clip, _ index: Int) -> some View {
     let on = shelf.selected == c.id
     return HStack(spacing: 4) {
@@ -335,24 +321,8 @@ struct TicketPanelView: View {
           Rectangle())
       }.buttonStyle(PressPaper()).accessibilityLabel("取用 " + c.title).accessibilityIdentifier(
         "pick." + c.id.uuidString)
-      if on || hover == c.id {
-        rowAction(c, star: false)
-        rowAction(c, star: true)
-      } else {
-        if c.starred {
-          Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(accent)
-        }
-        if index < 9 { hotKey(index) }
-      }
-      Menu {
-        commands(c)
-      } label: {
-        Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(
-          muted
-        )
-        .frame(width: 21, height: 30).contentShape(Rectangle())
-      }.tint(muted).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("管理 " + c.title)
+      if index < 9 { hotKey(index) }
+      ItemActions(shelf: shelf, clip: c) { commands(c) }
     }.padding(.horizontal, 9).frame(height: 55)
       .background {
         if on {
@@ -392,6 +362,11 @@ struct TicketPanelView: View {
     .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityHint(index < 9 ? "快捷键 Command " + String(index + 1) : "")
     .contextMenu { commands(c) }
+    .overlay(alignment: .bottomTrailing) {
+      ItemActions(shelf: shelf, clip: c, compact: true) { commands(c) }
+        .environment(\.colorScheme, .light)
+        .padding(.trailing, 8).padding(.bottom, large ? 5 : 2)
+    }
     .onHover { mouse(c, $0) }
     .matchedGeometryEffect(id: c.id, in: paper)
     .rotationEffect(.degrees(angle))
@@ -428,6 +403,11 @@ struct TicketPanelView: View {
         .buttonStyle(PressPaper()).accessibilityLabel("取用 " + c.title)
         .accessibilityIdentifier("pick." + c.id.uuidString)
         .contextMenu { commands(c) }.onHover { mouse(c, $0) }
+        .overlay(alignment: .trailing) {
+          ItemActions(shelf: shelf, clip: c, compact: true) { commands(c) }.environment(
+            \.colorScheme, .light
+          ).padding(.trailing, 10)
+        }
         .matchedGeometryEffect(id: c.id, in: paper)
         .padding(.horizontal, 17).padding(.vertical, 8)
       } else {
@@ -604,8 +584,7 @@ struct TicketPanelView: View {
           ).font(.caption).foregroundStyle(muted)
         }
         Spacer()
-        rowAction(c, star: false)
-        rowAction(c, star: true)
+        ItemActions(shelf: shelf, clip: c) { commands(c) }
         Button {
           act { shelf.preview = nil }
         } label: {
@@ -687,14 +666,6 @@ struct TicketPanelView: View {
     .onChange(of: shelf.addTo) { _, v in if v == nil { focus = .find } }
     .animation(spring, value: shelf.preview)
 
-    .alert(
-      "取消收藏也会清除名称和分组",
-      isPresented: Binding(
-        get: { shelf.confirmUnstar != nil }, set: { if !$0 { shelf.confirmUnstar = nil } })
-    ) {
-      Button("取消收藏", role: .destructive) { if let id = shelf.confirmUnstar { shelf.star(id) } }
-      Button("保留", role: .cancel) {}
-    }
     .alert(
       "从历史与收藏删除此项？",
       isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })

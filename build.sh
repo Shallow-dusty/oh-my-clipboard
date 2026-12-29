@@ -5,7 +5,8 @@ scripts/sign-app.sh --check
 app="build/OhMyClipboard.app"
 mkdir -p "$app/Contents/MacOS" build/cache
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" -O Sources/*.swift Sources/Themes/*.swift -o "$app/Contents/MacOS/OhMyClipboard"
-mkdir -p "$app/Contents/Resources"
+mkdir -p "$app/Contents/Resources/Samples"
+cp Resources/Samples/*.jpg "$app/Contents/Resources/Samples/"
 cp Resources/OhMyClipboard.icns "$app/Contents/Resources/"
 cat >"$app/Contents/Info.plist" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -15,8 +16,8 @@ cat >"$app/Contents/Info.plist" <<'XML'
 <key>CFBundleDisplayName</key><string>OhMyClipboard</string>
 <key>CFBundleIdentifier</key><string>local.quickpaste.glass</string>
 <key>CFBundleExecutable</key><string>OhMyClipboard</string>
-<key>CFBundleVersion</key><string>6</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>0.4.3</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>

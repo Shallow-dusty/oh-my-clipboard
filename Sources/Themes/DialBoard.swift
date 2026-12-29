@@ -36,7 +36,7 @@ struct DialBoardView<Actions: View>: View {
   private func group(_ name: String) -> some View {
     let active = shelf.scope == name
     let symbol =
-      ["最近": "clock", "图片": "photo", "固定": "pin", "链接": "link", "收藏": "star"][name] ?? "folder"
+      ["最近": "clock", "图片": "photo", "固定": "pin", "链接": "link", "收藏": "bookmark"][name] ?? "folder"
     return Button {
       shelf.filter(name)
     } label: {
@@ -141,18 +141,17 @@ struct DialBoardView<Actions: View>: View {
               .overlay(Circle().strokeBorder(colors[i].opacity(0.74), lineWidth: 1))
             VStack(spacing: 7) {
               HStack(spacing: 5) {
-                if c.pinned { Image(systemName: "pin.fill") }
+
                 Text(c.alias ?? c.origin).lineLimit(1)
               }.font(.system(size: 12, weight: .medium)).foregroundStyle(colors[i])
               PreviewSurface(c: c, wheel: true).frame(width: half * 0.79, height: half * 0.43)
-              HStack(spacing: 7) {
-                Text(TakeTheme.kind(c))
-                if c.starred { Image(systemName: "star.fill") }
-                Image(systemName: "return")
-              }.font(.system(size: 11)).foregroundStyle(.secondary)
+              Color.clear.frame(height: 22)
             }.frame(width: half * 0.8)
           }.frame(width: half, height: half).contentShape(Circle())
         }.buttonStyle(.plain).accessibilityLabel("取用当前项").contextMenu { actions(c) }
+          .overlay {
+            ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.offset(y: half * 0.30)
+          }
       } else {
         VStack(spacing: 9) {
           Image(systemName: "circle.dashed").font(.title)

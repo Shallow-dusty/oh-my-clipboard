@@ -295,13 +295,6 @@ struct Ticket: View {
                 .frame(width: bounds.size.width, height: bounds.size.height).clipped()
             }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
           }
-          if clip.pinned || clip.starred {
-            Image(systemName: clip.pinned ? "pin.fill" : "star.fill").font(
-              .system(size: 10, weight: .bold)
-            )
-            .foregroundStyle(.white).padding(5).background(.black.opacity(0.48), in: Circle())
-            .padding(7)
-          }
         } else {
           Etching(ink: k.ink)
           VStack(alignment: .leading, spacing: large ? 10 : 5) {
@@ -309,8 +302,7 @@ struct Ticket: View {
               Image(systemName: clip.symbol).symbolRenderingMode(.monochrome).foregroundStyle(k.ink)
               if large { Text(k.name).lineLimit(1) }
               Spacer(minLength: 0)
-              if clip.pinned { Image(systemName: "pin.fill").rotationEffect(.degrees(22)) }
-              if clip.starred { Image(systemName: "star.fill") }
+
             }.font(.system(size: large ? 12 : 10, weight: .semibold)).opacity(0.82)
             Text(clip.wrapped).font(
               .system(size: large ? 15 : 12.5, weight: .semibold, design: clip.textFont)
@@ -326,11 +318,7 @@ struct Ticket: View {
         Text(clip.alias ?? clip.origin).font(.system(size: large ? 12 : 10.5, weight: .medium))
           .lineLimit(1)
         Spacer(minLength: 1)
-        if index < 9 {
-          Text("⌘" + String(index + 1)).font(
-            .system(size: large ? 12 : 10.5, weight: .medium, design: .rounded)
-          ).monospacedDigit()
-        }
+        Color.clear.frame(width: 61, height: 1)
       }.padding(.horizontal, large ? 14 : 11).frame(height: b)
         .overlay(alignment: .top) {
           GeometryReader { g in
@@ -389,13 +377,10 @@ struct SingleTicket: View {
         HStack(spacing: 6) {
           Text(c.origin).lineLimit(1)
           if !c.folders.isEmpty { Text("· " + c.folders.joined(separator: " / ")).lineLimit(1) }
-          if c.starred { Image(systemName: "star.fill").font(.system(size: 10)) }
+
         }.font(.system(size: 11, weight: .medium)).opacity(0.85)
       }.frame(maxWidth: .infinity, alignment: .leading)
-      VStack(spacing: 6) {
-        Image(systemName: "pin.fill").rotationEffect(.degrees(21)).font(.system(size: 12))
-        Text("⌘1").font(.system(size: 11, weight: .semibold, design: .rounded))
-      }.frame(width: 50, height: 59)
+      Color.clear.frame(width: 78, height: 59)
     }.padding(.leading, 12).padding(.trailing, 4).frame(maxWidth: .infinity).frame(height: 62)
       .foregroundStyle(k.ink)
       .background(k.paper)

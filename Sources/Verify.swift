@@ -9,11 +9,11 @@ import SwiftUI
   tour.switchTo(.film)
   let coast = tour.selected
   tour.switchTo(.board)
-  precondition(tour.dial[2]?.id == coast && tour.selected == coast)
+  precondition(tour.dial[1]?.id == coast && tour.selected == coast)
   tour.move(3)
-  precondition(tour.selected == tour.dial[5]?.id)
+  precondition(tour.selected == tour.dial[4]?.id)
   tour.switchTo(.list)
-  precondition(tour.scope == "图片" && tour.found.count == 3)
+  precondition(tour.scope == "图片" && tour.found.count == 4)
   tour.toggleFolder(coast!, "预览")
   precondition(!FileManager.default.fileExists(atPath: tour.file.path))
   print("PASS sample isolation and image filter across views")
@@ -27,6 +27,7 @@ import SwiftUI
   for theme in PasteTheme.allCases {
     themes.chooseTheme(theme)
     for style in ClipStyle.allCases {
+      themes.filter(style == .film ? "图片" : "最近")
       themes.switchTo(style)
       let rect = NSRect(origin: .zero, size: theme.size(style))
       let host = NSHostingView(
@@ -46,7 +47,7 @@ import SwiftUI
       var id: UUID?
       themes.onPaste = { clip, _ in id = clip.id }
       themes.pick(0)
-      precondition(id == original[0])
+      precondition(id == original[style == .film ? 1 : 0])
       if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
         host.cacheDisplay(in: host.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])?.write(

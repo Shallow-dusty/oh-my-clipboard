@@ -384,7 +384,19 @@ private final class ThumbnailPanel: NSPanel {
     add("复制", #selector(copyShot), "doc.on.doc")
     menu.addItem(.separator())
     add(live.pinned ? "取消固定" : "固定到顶部", #selector(pinShot), "pin")
-    add(live.starred ? "取消收藏" : "收藏", #selector(starShot), "star")
+    if live.starred && live.hasFavoriteDetails {
+      let item = menu.addItem(withTitle: "取消收藏", action: nil, keyEquivalent: "")
+      item.image = NSImage(systemSymbolName: "bookmark.slash", accessibilityDescription: nil)
+      let confirm = NSMenu()
+      confirm.addItem(withTitle: "同时移除分组、别名和快捷位", action: nil, keyEquivalent: "")
+      confirm.addItem(withTitle: "确认取消收藏", action: #selector(starShot), keyEquivalent: "").target =
+        self
+      item.submenu = confirm
+    } else {
+      add(
+        live.starred ? "取消收藏" : "收藏", #selector(starShot),
+        live.starred ? "bookmark.slash" : "bookmark")
+    }
     menu.addItem(.separator())
     add("收起缩略图", #selector(hideShot), "xmark")
     add("关闭截图浮窗", #selector(disable), "eye.slash")

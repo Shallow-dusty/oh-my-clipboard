@@ -12,7 +12,7 @@ struct ClassicBoardView<Actions: View>: View {
 
   func group(_ value: String) -> some View {
     let current = shelf.scope == value
-    let icon = ["最近": "clock", "图片": "photo", "固定": "pin", "收藏": "star"][value] ?? "folder"
+    let icon = ["最近": "clock", "图片": "photo", "固定": "pin", "收藏": "bookmark"][value] ?? "folder"
     return Button {
       shelf.scope = value
       shelf.selected = shelf.found.first?.id
@@ -33,11 +33,6 @@ struct ClassicBoardView<Actions: View>: View {
     } label: {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 5) {
-          if c.pinned { Image(systemName: "pin.fill") }
-          if c.starred {
-            Image(systemName: "star.fill").foregroundStyle(
-              Color(red: 0.72, green: 0.36, blue: 0.018))
-          }
           Text(c.alias ?? c.origin).lineLimit(1)
           Spacer(minLength: 0)
           if index < 9 { Text("⌘\(index+1)").font(.system(size: 11, design: .monospaced)) }
@@ -60,7 +55,7 @@ struct ClassicBoardView<Actions: View>: View {
           )
           .lineLimit(1)
           Spacer(minLength: 0)
-          if active { Image(systemName: "return") }
+          Color.clear.frame(width: 66, height: 1)
         }.padding(.top, 8).font(.system(size: 11)).foregroundStyle(ink.opacity(0.66))
       }.foregroundStyle(ink).padding(12).frame(height: 160)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 9))
@@ -70,6 +65,11 @@ struct ClassicBoardView<Actions: View>: View {
         }
         .contentShape(Rectangle())
     }.buttonStyle(.plain).contextMenu { actions(c) }.accessibilityLabel(c.title)
+      .overlay(alignment: .bottomTrailing) {
+        ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.environment(
+          \.colorScheme, .light
+        ).padding(8)
+      }
       .onHover { inside in
         if inside && shelf.naming == nil && shelf.addTo == nil { shelf.selected = c.id }
       }

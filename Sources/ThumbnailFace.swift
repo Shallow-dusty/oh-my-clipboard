@@ -9,8 +9,9 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     NSRect(x: 10, y: 10, width: bounds.width - 20, height: bounds.height - 28)
   }
   private var closeRect: NSRect { NSRect(x: 0, y: photo.maxY - 12, width: 22, height: 22) }
-  private var countRect: NSRect {
-    NSRect(x: photo.maxX - 33, y: photo.minY + 6, width: 27, height: 20)
+  private var optionsRect: NSRect {
+    let width: CGFloat = (owner?.cards.count ?? 0) > 1 ? 42 : 28
+    return NSRect(x: photo.maxX - width - 6, y: photo.minY + 6, width: width, height: 22)
   }
   override var acceptsFirstResponder: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -19,6 +20,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel("截屏缩略图，打开并标注")
+    setAccessibilityHelp("点右下角的更多操作可固定、收藏或另存为")
   }
   required init?(coder: NSCoder) { fatalError() }
   override func accessibilityPerformPress() -> Bool {
@@ -87,9 +89,16 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     }
     NSColor(white: 0.18, alpha: 1).setStroke()
     cross.stroke()
+    let options = optionsRect
+    NSColor(white: 0.06, alpha: 0.72).setFill()
+    NSBezierPath(roundedRect: options, xRadius: 11, yRadius: 11).fill()
+    NSColor.white.setFill()
+    for delta: CGFloat in [-5, 0, 5] {
+      NSBezierPath(
+        ovalIn: NSRect(x: options.maxX - 15.5 + delta, y: options.midY - 1.5, width: 3, height: 3)
+      ).fill()
+    }
     if owner.cards.count > 1 {
-      NSColor(white: 0.06, alpha: 0.7).setFill()
-      NSBezierPath(roundedRect: countRect, xRadius: 10, yRadius: 10).fill()
       let str = NSAttributedString(
         string: String(owner.cards.count),
         attributes: [
@@ -98,7 +107,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
         ])
       str.draw(
         at: NSPoint(
-          x: countRect.midX - str.size().width / 2, y: countRect.midY - str.size().height / 2))
+          x: options.minX + 11 - str.size().width / 2, y: options.midY - str.size().height / 2))
     }
   }
   override func menu(for event: NSEvent) -> NSMenu? { owner?.makeMenu() }
@@ -113,7 +122,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
       owner?.removeFront()
       return
     }
-    if (owner?.cards.count ?? 0) > 1 && countRect.contains(p) {
+    if owner?.showControls == true && optionsRect.contains(p) {
       owner?.makeMenu().popUp(positioning: nil, at: p, in: self)
       return
     }

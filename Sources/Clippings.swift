@@ -6,11 +6,11 @@ enum ClipStyle: Int, CaseIterable, Identifiable {
   case list, film, board
   var id: Int { rawValue }
   var label: String { ["速取", "胶片", "收藏夹"][rawValue] }
-  var symbol: String { ["list.bullet", "rectangle.stack", "star"][rawValue] }
+  var symbol: String { ["list.bullet", "rectangle.stack", "bookmark"][rawValue] }
   var size: NSSize {
     switch self {
     case .list: return NSSize(width: 458, height: 442)
-    case .film: return NSSize(width: 632, height: 318)
+    case .film: return FilmLayout.panel
     case .board: return NSSize(width: 546, height: 456)
     }
   }
@@ -119,7 +119,7 @@ struct Clip: Codable, Identifiable {
   var onQuit: (() -> Void)?
   var onLive: (() -> Void)?
   var onReveal: ((Clip?) -> Void)?
-  var editing: Bool { naming != nil || addTo != nil || prompt != nil || pendingClear != nil }
+  var editing: Bool { naming != nil || addTo != nil || prompt != nil || confirming }
   func cancelEdits() {
     confirmUnstar = nil
     navigating = false

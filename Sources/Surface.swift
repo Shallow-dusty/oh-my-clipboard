@@ -4,28 +4,52 @@ import SwiftUI
 struct Surface<Content: View>: View {
   let clear: Bool
   @ViewBuilder var content: () -> Content
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.accessibilityReduceTransparency) private var solid
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.colorScheme) private var scheme
   private let outline = RoundedRectangle(cornerRadius: 25, style: .continuous)
   var body: some View {
     let opaque = solid || contrast == .increased
+    let dark = clear && !opaque || scheme == .dark
     content().frame(maxWidth: .infinity, maxHeight: .infinity)
       .shadow(color: clear && !opaque ? .black.opacity(0.25) : .clear, radius: 1, y: 0.5)
       .background {
         if opaque {
           outline.fill(Color(nsColor: .windowBackgroundColor))
         } else if clear {
-          outline.fill(.black.opacity(0.42)).glassEffect(.clear, in: outline)
-            .background { TranslucentBackdrop().opacity(0.32).clipShape(outline) }
+          outline.fill(
+            LinearGradient(
+              colors: [
+                Color(white: 0.075).opacity(0.26), Color(white: 0.04).opacity(0.42),
+                Color(white: 0.02).opacity(0.34),
+              ], startPoint: .top, endPoint: .bottom)
+          )
+          .glassEffect(.clear, in: outline)
+          .background { TranslucentBackdrop().opacity(0.57).clipShape(outline) }
         } else {
           outline.fill(.clear).glassEffect(.regular, in: outline)
         }
       }
-      .overlay(
-        outline.strokeBorder(.primary.opacity(opaque ? 0.32 : 0.09), lineWidth: 0.5)
-          .allowsHitTesting(false)
-      )
+      .overlay {
+        if opaque {
+          outline.strokeBorder(.primary.opacity(0.40), lineWidth: 1).allowsHitTesting(false)
+        } else {
+          ZStack {
+            outline.strokeBorder(
+              LinearGradient(
+                stops: [
+                  .init(color: .white.opacity(dark ? 0.63 : 0.96), location: 0),
+                  .init(color: .white.opacity(dark ? 0.13 : 0.40), location: 0.28),
+                  .init(color: .black.opacity(0.10), location: 0.6),
+                  .init(color: .white.opacity(dark ? 0.44 : 0.92), location: 1),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            outline.inset(by: 1.2).strokeBorder(.white.opacity(dark ? 0.055 : 0.14), lineWidth: 1.4)
+            outline.inset(by: 0.5).strokeBorder(.black.opacity(0.10), lineWidth: 0.45)
+            if !reduced { EdgeGlint().allowsHitTesting(false).accessibilityHidden(true) }
+          }.allowsHitTesting(false)
+        }
+      }
       .clipShape(outline)
       .environment(\.colorScheme, clear && !opaque ? .dark : scheme)
   }
@@ -34,8 +58,8 @@ struct Surface<Content: View>: View {
 struct SoftPress: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) var reduced
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
-      .scaleEffect(configuration.isPressed && !reduced ? 0.978 : 1)
+    configuration.label.opacity(configuration.isPressed ? 0.88 : 1)
+      .scaleEffect(configuration.isPressed && !reduced ? 0.987 : 1)
       .animation(
         reduced ? nil : .spring(response: 0.21, dampingFraction: 0.74),
         value: configuration.isPressed)

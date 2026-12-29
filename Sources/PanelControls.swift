@@ -137,7 +137,7 @@ struct ClearRequest {
   var detail: String {
     kind == .history
       ? "清空所有普通记录，包括筛选外的内容。固定、收藏及系统剪贴板保持不变。"
-      : "移除所有星标、分组、别名和收藏快捷位。保留固定，内容仍在本次历史中。"
+      : "移除所有收藏标记、分组、别名和收藏快捷位。保留固定，内容仍在本次历史中。"
   }
 }
 extension Shelf {
@@ -188,7 +188,7 @@ struct ClearButton: View {
       shelf.askClear(kind)
     } label: {
       HStack(spacing: 4) {
-        Image(systemName: kind == .history ? "trash" : "star.slash")
+        Image(systemName: kind == .history ? "trash" : "bookmark.slash")
         Text(kind.rawValue)
       }.font(.system(size: 12, weight: .medium)).fixedSize().padding(.horizontal, 6)
         .frame(height: 25)
@@ -204,20 +204,23 @@ struct ClearButton: View {
   }
 }
 
-struct ClearConfirmation: View {
+struct RemovalConfirmation: View {
   @ObservedObject var shelf: Shelf
-  let request: ClearRequest
+  let title: String
+  let detail: String
+  let action: String
+  let confirm: () -> Void
   var body: some View {
     ZStack {
       Color.black.opacity(0.17).contentShape(Rectangle()).onTapGesture { shelf.cancelEdits() }
       VStack(alignment: .leading, spacing: 12) {
-        Text(request.title).font(.headline)
-        Text(request.detail).font(.callout).foregroundStyle(.secondary).fixedSize(
+        Text(title).font(.headline)
+        Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
         HStack {
           Spacer()
           Button("取消") { shelf.cancelEdits() }
-          Button(request.kind.rawValue, role: .destructive) { shelf.confirmClear() }
+          Button(action, role: .destructive, action: confirm)
             .buttonStyle(.borderedProminent).tint(.red)
         }.controlSize(.large)
       }.padding(20).frame(width: 322).background(

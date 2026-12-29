@@ -33,15 +33,7 @@ struct DialPanelView: View {
     }
     Divider()
     Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
-    Button(c.starred ? "取消收藏并移出分组" : "收藏") {
-      shelf.edit(c.id) { item in
-        item.starred.toggle()
-        if !item.starred {
-          item.folders = []
-          item.alias = nil
-        }
-      }
-    }
+    Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Menu("收藏分组") {
       ForEach(shelf.groups, id: \.self) { g in
         Button((c.folders.contains(g) ? "✓  " : "") + g) { shelf.toggleFolder(c.id, g) }
@@ -165,8 +157,7 @@ struct DialPanelView: View {
                   Text(String(format: "%02d", n + 1)).foregroundStyle(
                     active ? TakeTheme.yuzu : Color.secondary)
                   Rectangle().fill(.gray.opacity(0.4)).frame(height: 1)
-                  if c.pinned { Image(systemName: "pin.fill") }
-                  if c.starred { Image(systemName: "star.fill") }
+                  Color.clear.frame(width: 66, height: 1)
                 }.font(.system(size: 11, design: .monospaced))
                 PreviewSurface(c: c).padding(8).frame(width: 180, height: 136)
                   .background(Color(white: 0.155)).clipShape(RoundedRectangle(cornerRadius: 4))
@@ -179,9 +170,14 @@ struct DialPanelView: View {
                   if n < 9 { Text("⌘\(n+1)").foregroundStyle(.secondary) }
                 }.font(.caption)
               }.padding(5).frame(width: 190).contentShape(Rectangle())
-            }.buttonStyle(.plain).contextMenu { actions(c) }.onHover { inView in
-              if inView && shelf.naming == nil && shelf.addTo == nil { shelf.selected = c.id }
-            }.id(c.id)
+            }.buttonStyle(.plain).contextMenu { actions(c) }
+              .overlay(alignment: .topTrailing) {
+                ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.padding(
+                  .trailing, 4)
+              }
+              .onHover { inView in
+                if inView && shelf.naming == nil && shelf.addTo == nil { shelf.selected = c.id }
+              }.id(c.id)
           }
         }.padding(.horizontal, 12)
       }.onChange(of: shelf.selected) { _, id in if let id { reader.scrollTo(id) } }

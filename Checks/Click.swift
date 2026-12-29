@@ -11,12 +11,13 @@ import SwiftUI
     let shelf = Shelf(
       FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathComponent("private.plist"))
+    shelf.sample = true
     let sample = Clip(text: "Archive blue A4", origin: "Test")
     shelf.record(sample)
     shelf.record(Clip(text: "Contrast A5", origin: "Test"))
     var chosen: [UUID] = []
     shelf.onPaste = { c, _ in chosen.append(c.id) }
-    var misses = 0
+    var misses = OpticsChecks.run()
     for style in ClipStyle.allCases {
       chosen = []
       shelf.style = style
@@ -51,7 +52,7 @@ import SwiftUI
       let target: NSPoint
       switch style {
       case .list: target = NSPoint(x: 144, y: style.size.height - 170)
-      case .film: target = NSPoint(x: 275, y: style.size.height - 175)
+      case .film: target = NSPoint(x: 212, y: style.size.height - 140)
       case .board: target = NSPoint(x: 265, y: style.size.height - 151)
       }
       guard let hit = view.hitTest(target) else {
@@ -59,28 +60,9 @@ import SwiftUI
         misses += 1
         continue
       }
-      let start = ProcessInfo.processInfo.systemUptime
-      let events: [NSEvent] = [NSEvent.EventType.leftMouseDown, .leftMouseUp].map { kind in
-        NSEvent.mouseEvent(
-          with: kind, location: target, modifierFlags: [],
-          timestamp: start + (kind == .leftMouseDown ? 0 : 0.1), windowNumber: window.windowNumber,
-          context: nil, eventNumber: 3, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)!
-      }
       print("In-process control", style, type(of: hit))
       window.ignoresMouseEvents = false
-      for event in events { app.postEvent(event, atStart: false) }
-      let end = Date().addingTimeInterval(0.45)
-      while Date() < end {
-        if let e = app.nextEvent(
-          matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true),
-          e.window === window
-        {
-          app.sendEvent(e)
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-      }
-      if style == .list {
-        let p = NSPoint(x: style.size.width - 42, y: style.size.height - 78)
+      func click(_ p: NSPoint) {
         for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
           let click = NSEvent.mouseEvent(
             with: kind, location: p, modifierFlags: [],
@@ -88,7 +70,7 @@ import SwiftUI
             context: nil, eventNumber: 4, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)!
           app.postEvent(click, atStart: false)
         }
-        let until = Date().addingTimeInterval(0.2)
+        let until = Date().addingTimeInterval(0.25)
         while Date() < until {
           if let event = app.nextEvent(
             matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true),
@@ -96,7 +78,34 @@ import SwiftUI
           {
             app.sendEvent(event)
           }
+          RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
+      }
+      let pinX: CGFloat
+      let bookmarkX: CGFloat
+      let y: CGFloat
+      switch style {
+      case .list: (pinX, bookmarkX, y) = (369, 396, 120)
+      case .film: (pinX, bookmarkX, y) = (81, 103, 196)
+      case .board: (pinX, bookmarkX, y) = (119, 141, 175)
+      }
+      let first = shelf.found[0].id
+      for (x, key) in [(pinX, \Clip.pinned), (bookmarkX, \Clip.starred)] {
+        for expected in [true, false] {
+          click(NSPoint(x: x, y: style.size.height - y))
+          if shelf.items.first(where: { $0.id == first })?[keyPath: key] != expected
+            || !chosen.isEmpty
+          {
+            print("CHECK action", style, x, expected, chosen.count)
+            misses += 1
+          } else {
+            print("PASS", style, x, expected, "independent action without paste")
+          }
+        }
+      }
+      click(target)
+      if style == .list {
+        click(NSPoint(x: style.size.width - 42, y: style.size.height - 78))
         if shelf.pendingClear?.kind == .history && shelf.pendingClear?.ids.count == 2
           && shelf.items.count == 2
         {

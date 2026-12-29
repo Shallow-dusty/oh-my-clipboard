@@ -2,6 +2,29 @@ import AppKit
 import SwiftUI
 
 @MainActor func verifyPanelControls(_ out: URL) throws {
+  precondition(FilmLayout.panel == NSSize(width: 560, height: 250))
+  precondition(ClipStyle.film.size == FilmLayout.panel)
+  precondition(FilmLayout.card == CGSize(width: 120, height: 86))
+  precondition(FilmLayout.card.width * (FilmLayout.hoverScale - 1) / 2 < FilmLayout.gap)
+  for monitor in [
+    NSRect(x: -1920, y: 80, width: 1920, height: 1000),
+    NSRect(x: 0, y: 0, width: 1024, height: 730),
+  ] {
+    for anchor in [
+      monitor.origin, NSPoint(x: monitor.midX - 280, y: monitor.midY - 125),
+      NSPoint(x: monitor.maxX - 560, y: monitor.maxY - 250),
+    ] {
+      let strip = NSRect(origin: anchor, size: FilmLayout.panel)
+      for image in [
+        NSSize(width: 1600, height: 900), NSSize(width: 280, height: 1440),
+        NSSize(width: 420, height: 420),
+      ] {
+        let preview = FilmLayout.preview(image: image, panel: strip, screen: monitor)
+        precondition(monitor.contains(preview) && !strip.intersects(preview))
+      }
+    }
+  }
+  print("PASS film dimensions and preview placement on 18 screen/position/image combinations")
   let suite = "org.ohmyclipboard.test." + UUID().uuidString
   let defaults = UserDefaults(suiteName: suite)!
   defer { defaults.removePersistentDomain(forName: suite) }
@@ -68,6 +91,12 @@ import SwiftUI
   let fresh = Clip(text: "05", origin: "Test")
   precondition(sh.change { $0 = [regular, pin, favorite, both] })
   let fileBefore = try Data(contentsOf: file)
+  sh.requestFavorite(favorite.id)
+  precondition(sh.confirming && sh.confirmUnstar == favorite.id)
+  sh.cancelEdits()
+  let afterCancel = try Data(contentsOf: file)
+  precondition(!sh.confirming && afterCancel == fileBefore)
+  print("PASS cancel keeps bookmark, title, groups and assigned slot")
   sh.askClear(.history)
   precondition(sh.pendingClear?.ids == [regular.id])
   sh.cancelEdits()

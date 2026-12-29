@@ -78,7 +78,7 @@ import UniformTypeIdentifiers
   var cursor = NSPoint(x: -99999, y: -99999)
   let panel = ScreenshotShelf(demo, pointer: { cursor })
   let oldKey = NSApp.keyWindow
-  let group = demo.items.filter { $0.image }
+  let group = Array(demo.items.filter { $0.image }.prefix(3))
   for card in group { panel.show(card) }
   precondition(
     panel.visible && oldKey === NSApp.keyWindow && panel.cards.count == 3
@@ -87,10 +87,13 @@ import UniformTypeIdentifiers
   precondition(panel.first?.id == group[0].id)
   panel.pinShot()
   precondition(demo.items.contains { $0.id == group[0].id && $0.pinned })
+  let remove = panel.makeMenu().item(withTitle: "取消收藏")
+  precondition(remove?.submenu?.item(withTitle: "确认取消收藏") != nil)
   panel.starShot()
   precondition(demo.items.contains { $0.id == group[0].id && !$0.starred })
   let menu = panel.makeMenu()
   precondition(menu.items.contains { $0.title == "另存为…" })
+  precondition(menu.item(withTitle: "收藏") != nil)
   let face = NSApp.windows.first { $0.identifier?.rawValue == "OMCScreenshotThumbnail" }!
     .contentView!
   func shot(_ name: String) throws {
@@ -105,6 +108,7 @@ import UniformTypeIdentifiers
   panel.removeFront()
   panel.removeFront()
   precondition(panel.cards.count == 1)
+  precondition(panel.makeMenu().item(withTitle: "取消收藏") != nil)
   panel.hover(false)
   try shot("shot-single")
   var copied: Clip?
