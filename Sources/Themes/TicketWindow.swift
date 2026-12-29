@@ -64,7 +64,7 @@ struct TicketPanelView: View {
   private var selectedSurface: Color { dark ? Color(rgb: 0x464647) : .white }
   private var names: [String: String] {
     [
-      "最近": "clock.arrow.circlepath", "图片": "photo.on.rectangle.angled", "固定": "pin",
+      "最近": "clock.arrow.circlepath", "图片": "photo.on.rectangle.angled", Shelf.pinnedScope: "pin",
       "收藏": "bookmark",
     ]
   }
@@ -120,7 +120,7 @@ struct TicketPanelView: View {
       }
     }
     Divider()
-    Button(c.pinned ? "取消固定" : "固定在上方") { flag(c, star: false) }
+    Button(c.pinned ? "取消置顶" : "置顶") { flag(c, star: false) }
     Button(c.starred ? "取消收藏" : "收藏") { flag(c, star: true) }
     Button(c.alias == nil ? "命名并收藏…" : "修改名称…") {
       stopHover()
@@ -216,7 +216,7 @@ struct TicketPanelView: View {
     } label: {
       HStack(spacing: 6) {
         Image(systemName: names[name] ?? (on ? "folder.fill" : "folder"))
-        Text(name).fontWeight(on ? .semibold : .medium).lineLimit(1)
+        Text(Shelf.scopeTitle(name)).fontWeight(on ? .semibold : .medium).lineLimit(1)
       }.font(.system(size: 12.5))
         .fixedSize().foregroundStyle(on ? Color.primary : muted)
         .padding(.horizontal, 11).frame(height: 30)
@@ -336,6 +336,7 @@ struct TicketPanelView: View {
         }
       }.contentShape(Rectangle())
       .contextMenu { commands(c) }
+      .revealActionsOnHover()
       .onHover { mouse(c, $0) }
       .popover(
         isPresented: Binding(get: { transient == c.id }, set: { if !$0 { stopHover() } }),
@@ -367,6 +368,7 @@ struct TicketPanelView: View {
         .environment(\.colorScheme, .light)
         .padding(.trailing, 8).padding(.bottom, large ? 5 : 2)
     }
+    .revealActionsOnHover()
     .onHover { mouse(c, $0) }
     .matchedGeometryEffect(id: c.id, in: paper)
     .rotationEffect(.degrees(angle))
@@ -393,7 +395,7 @@ struct TicketPanelView: View {
   private func pinned(_ rows: [Clip]) -> some View {
     let width = CGFloat(rows.count == 2 ? 214 : 139)
     return VStack(spacing: 0) {
-      chapter("固定", count: rows.count, icon: "pin.fill")
+      chapter("置顶", count: rows.count, icon: "pin.fill")
       if rows.count == 1, let c = rows.first {
         Button {
           paste(c)
@@ -408,6 +410,7 @@ struct TicketPanelView: View {
             \.colorScheme, .light
           ).padding(.trailing, 10)
         }
+        .revealActionsOnHover()
         .matchedGeometryEffect(id: c.id, in: paper)
         .padding(.horizontal, 17).padding(.vertical, 8)
       } else {
@@ -434,7 +437,9 @@ struct TicketPanelView: View {
     return VStack(spacing: 0) {
       if !fixed.isEmpty && (!others.isEmpty || fixed.count <= 3) { pinned(fixed) }
       if !others.isEmpty {
-        if !fixed.isEmpty { chapter(shelf.scope, count: others.count, icon: "clock") }
+        if !fixed.isEmpty {
+          chapter(Shelf.scopeTitle(shelf.scope), count: others.count, icon: "clock")
+        }
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(spacing: 2) {
@@ -610,7 +615,7 @@ struct TicketPanelView: View {
           .controlSize(.large)
       }
     }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(TicketSurface()).transition(
+      .background(TicketSurface()).revealActionsOnHover().transition(
         reduce
           ? .identity
           : .asymmetric(insertion: .scale(scale: 0.91).combined(with: .opacity), removal: .opacity))

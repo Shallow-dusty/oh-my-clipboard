@@ -66,6 +66,17 @@ import SwiftUI
     }
     step(0.28)
     snapshot("rest")
+    if !NSWorkspace.shared.isVoiceOverEnabled && !NSWorkspace.shared.isSwitchControlEnabled {
+      // No mouse entered this offscreen panel. Hidden tools cannot intercept a click.
+      let row = model.items[2]
+      for x: CGFloat in [369, 396] {
+        mouse(.leftMouseDown, x, 220)
+        mouse(.leftMouseUp, x, 220)
+      }
+      check(
+        !row.kept && model.items.first(where: { $0.id == row.id })?.kept == false && taken == 0,
+        "idle row has no active hidden controls")
+    }
     mouse(.leftMouseDown, 393, 120)
     mouse(.leftMouseUp, 393, 120)
     step(0.26)

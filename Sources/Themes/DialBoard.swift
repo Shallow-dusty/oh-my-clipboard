@@ -36,14 +36,16 @@ struct DialBoardView<Actions: View>: View {
   private func group(_ name: String) -> some View {
     let active = shelf.scope == name
     let symbol =
-      ["最近": "clock", "图片": "photo", "固定": "pin", "链接": "link", "收藏": "bookmark"][name] ?? "folder"
+      ["最近": "clock", "图片": "photo", Shelf.pinnedScope: "pin", "链接": "link", "收藏": "bookmark"][name]
+      ?? "folder"
     return Button {
       shelf.filter(name)
     } label: {
       HStack(spacing: 10) {
         Image(systemName: symbol).frame(width: 16).foregroundStyle(
           active ? TakeTheme.yuzu : Color.white.opacity(0.58))
-        Text(name).font(.system(size: 13, weight: active ? .semibold : .regular)).lineLimit(1)
+        Text(Shelf.scopeTitle(name)).font(.system(size: 13, weight: active ? .semibold : .regular))
+          .lineLimit(1)
         Spacer(minLength: 0)
         if active { Circle().fill(TakeTheme.yuzu).frame(width: 5, height: 5) }
       }.padding(.horizontal, 11).frame(height: 33).contentShape(Rectangle())
@@ -151,7 +153,7 @@ struct DialBoardView<Actions: View>: View {
         }.buttonStyle(.plain).accessibilityLabel("取用当前项").contextMenu { actions(c) }
           .overlay {
             ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.offset(y: half * 0.30)
-          }
+          }.revealActionsOnHover()
       } else {
         VStack(spacing: 9) {
           Image(systemName: "circle.dashed").font(.title)

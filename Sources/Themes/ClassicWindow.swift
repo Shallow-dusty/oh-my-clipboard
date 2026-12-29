@@ -32,7 +32,7 @@ struct ClassicPanelView: View {
       shelf.naming = c.id
     }
     Divider()
-    Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
+    Button(c.pinned ? "取消置顶" : "置顶") { shelf.edit(c.id) { $0.pinned.toggle() } }
     Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Menu("收藏分组") {
       ForEach(shelf.groups, id: \.self) { g in
@@ -93,6 +93,7 @@ struct ClassicPanelView: View {
     .padding(.horizontal, 9).padding(.vertical, 7).background(
       active ? Color.accentColor.opacity(0.17) : Color.clear, in: RoundedRectangle(cornerRadius: 8)
     )
+    .revealActionsOnHover()
     .contextMenu { actions(c) }
     .onHover { inside in
       if inside && shelf.addTo == nil {
@@ -134,9 +135,9 @@ struct ClassicPanelView: View {
           }.buttonStyle(.plain)
         }
         if !shelf.board {
-          Menu(shelf.scope) {
+          Menu(Shelf.scopeTitle(shelf.scope)) {
             ForEach(shelf.base + shelf.groups, id: \.self) { name in
-              Button(name) {
+              Button(Shelf.scopeTitle(name)) {
                 shelf.scope = name
                 shelf.selected = shelf.found.first?.id
               }
@@ -200,11 +201,11 @@ struct ClassicPanelView: View {
             } else {
               LazyVStack(spacing: 1) {
                 ForEach(entries) { c in
-                  if c.pinned && entries.first?.id == c.id { divider("固定") }
+                  if c.pinned && entries.first?.id == c.id { divider("置顶") }
                   if !c.pinned && entries.first?.pinned == true
                     && entries.first(where: { !$0.pinned })?.id == c.id
                   {
-                    divider(shelf.scope)
+                    divider(Shelf.scopeTitle(shelf.scope))
                   }
                   cell(c)
                 }

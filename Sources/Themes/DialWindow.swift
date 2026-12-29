@@ -32,7 +32,7 @@ struct DialPanelView: View {
       shelf.naming = c.id
     }
     Divider()
-    Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
+    Button(c.pinned ? "取消置顶" : "置顶") { shelf.edit(c.id) { $0.pinned.toggle() } }
     Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Menu("收藏分组") {
       ForEach(shelf.groups, id: \.self) { g in
@@ -44,7 +44,7 @@ struct DialPanelView: View {
         shelf.folder = ""
       }
     }
-    Menu("固定到转盘并收藏") {
+    Menu("设为转盘快捷位并收藏") {
       ForEach(1...9, id: \.self) { n in
         let taken = shelf.items.first(where: { $0.dialSlot == n })
         Button(
@@ -120,7 +120,9 @@ struct DialPanelView: View {
         Button {
           shelf.filter(name)
         } label: {
-          Text(name).font(.system(size: 12, weight: current ? .semibold : .regular)).padding(
+          Text(Shelf.scopeTitle(name)).font(
+            .system(size: 12, weight: current ? .semibold : .regular)
+          ).padding(
             .horizontal, 9
           ).padding(.vertical, 5)
             .foregroundStyle(current ? (shelf.reel ? .white : TakeTheme.cherry) : Color.secondary)
@@ -175,6 +177,7 @@ struct DialPanelView: View {
                 ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.padding(
                   .trailing, 4)
               }
+              .revealActionsOnHover()
               .onHover { inView in
                 if inView && shelf.naming == nil && shelf.addTo == nil { shelf.selected = c.id }
               }.id(c.id)

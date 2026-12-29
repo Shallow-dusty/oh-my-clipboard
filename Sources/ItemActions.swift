@@ -17,17 +17,43 @@ extension Shelf {
   var confirming: Bool { pendingClear != nil || confirmUnstar != nil }
 }
 
+extension EnvironmentValues {
+  @Entry var itemActionsVisible = false
+}
+
+private struct ActionHover: ViewModifier {
+  @State private var inside = false
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+  func body(content: Content) -> some View {
+    content
+      .transformEnvironment(\.itemActionsVisible) { visible in
+        visible = visible || inside || voiceOver || switchControl
+      }
+      .contentShape(.interaction, Rectangle())
+      .onHover { inside = $0 }
+      .onDisappear { inside = false }
+  }
+}
+extension View {
+  // One continuous region covers both the paste target and its adjacent controls.
+  func revealActionsOnHover() -> some View { modifier(ActionHover()) }
+}
+
 // The controls are siblings/overlays of the pick button. Nothing here invokes onPaste.
 struct ItemActions<Items: View>: View {
   @ObservedObject var shelf: Shelf
   let clip: Clip
   var compact = false
+  var shortcut: Int? = nil
+  @Environment(\.itemActionsVisible) private var revealed
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @ViewBuilder var menu: () -> Items
 
   private var side: CGFloat { compact ? 22 : 27 }
   @ViewBuilder private func flag(_ favorite: Bool) -> some View {
     let on = favorite ? clip.starred : clip.pinned
-    let label = favorite ? (on ? "取消收藏" : "收藏") : (on ? "取消固定" : "固定到顶部")
+    let label = favorite ? (on ? "取消收藏" : "收藏") : (on ? "取消置顶" : "置顶")
     let glyph = favorite ? "bookmark" : "pin"
     Button {
       shelf.preview = nil
@@ -45,6 +71,9 @@ struct ItemActions<Items: View>: View {
       .help(label).accessibilityLabel(label + " · " + clip.title)
       .accessibilityIdentifier(glyph + "." + clip.id.uuidString)
       .accessibilityAddTraits(on ? .isSelected : [])
+      .opacity(on || revealed ? 1 : 0)
+      .allowsHitTesting(on || revealed)
+      .accessibilityHidden(!on && !revealed)
   }
   var body: some View {
     HStack(spacing: 0) {
@@ -57,7 +86,18 @@ struct ItemActions<Items: View>: View {
         .frame(width: side, height: side).modifier(MenuGleam())
         .help("更多操作").accessibilityLabel("更多操作 · " + clip.title)
         .accessibilityIdentifier("actions." + clip.id.uuidString)
-    }.fixedSize().disabled(shelf.editing)
+        .opacity(revealed ? 1 : 0)
+        .allowsHitTesting(revealed)
+        .accessibilityHidden(!revealed)
+        .overlay {
+          if !revealed, let shortcut {
+            Text("⌘\(shortcut)").font(.system(size: 11, weight: .medium)).monospacedDigit()
+              .foregroundStyle(.secondary).allowsHitTesting(false)
+          }
+        }
+    }
+    .fixedSize().disabled(shelf.editing)
+    .animation(reduced ? nil : .easeOut(duration: 0.12), value: revealed)
   }
 }
 private struct RowToolStyle: ButtonStyle {

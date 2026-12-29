@@ -164,7 +164,7 @@ struct Welcome: View {
       Image(systemName: "clipboard").font(.system(size: 36, weight: .light)).foregroundStyle(.tint)
       Text("OhMyClipboard").font(.title2.bold())
       Text("在输入处按 ⌃⌘V，点一下取回文字或截图。").font(.body)
-      Text("开始记录会注册快捷键，收集之后复制的内容。\n普通历史退出即清空。固定与收藏以明文保存在本机。\n默认只复制，可从菜单栏开启单击自动粘贴。")
+      Text("开始记录会注册快捷键，收集之后复制的内容。\n普通历史退出即清空。置顶与收藏以明文保存在本机。\n默认只复制，可从菜单栏开启单击自动粘贴。")
         .multilineTextAlignment(.center).lineSpacing(3).font(.callout).foregroundStyle(.secondary)
       HStack(spacing: 12) {
         Button("退出") { shelf.onQuit?() }

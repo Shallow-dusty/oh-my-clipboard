@@ -94,6 +94,7 @@ import UniformTypeIdentifiers
   let menu = panel.makeMenu()
   precondition(menu.items.contains { $0.title == "另存为…" })
   precondition(menu.item(withTitle: "收藏") != nil)
+  precondition(menu.item(withTitle: "取消置顶") != nil)
   let face = NSApp.windows.first { $0.identifier?.rawValue == "OMCScreenshotThumbnail" }!
     .contentView!
   func shot(_ name: String) throws {

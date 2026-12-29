@@ -136,8 +136,8 @@ struct ClearRequest {
   var title: String { kind == .history ? "清空 \(ids.count) 条普通历史？" : "取消全部 \(ids.count) 条收藏？" }
   var detail: String {
     kind == .history
-      ? "清空所有普通记录，包括筛选外的内容。固定、收藏及系统剪贴板保持不变。"
-      : "移除所有收藏标记、分组、别名和收藏快捷位。保留固定，内容仍在本次历史中。"
+      ? "清空所有普通记录，包括筛选外的内容。置顶、收藏及系统剪贴板保持不变。"
+      : "移除所有收藏标记、分组、别名和收藏快捷位。保留置顶，内容仍在本次历史中。"
   }
 }
 extension Shelf {
@@ -199,7 +199,7 @@ struct ClearButton: View {
         .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { over = $0 }
       .opacity(enabled ? 1 : 0.48).disabled(!enabled || shelf.editing)
-      .help(kind == .history ? "清空普通历史，保留固定和收藏" : "清空全部收藏和分组，保留固定")
+      .help(kind == .history ? "清空普通历史，保留置顶和收藏" : "清空全部收藏和分组，保留置顶")
       .accessibilityLabel(kind.rawValue)
   }
 }

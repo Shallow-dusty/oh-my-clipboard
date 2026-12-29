@@ -383,7 +383,7 @@ private final class ThumbnailPanel: NSPanel {
     add("另存为…", #selector(saveShot), "square.and.arrow.down")
     add("复制", #selector(copyShot), "doc.on.doc")
     menu.addItem(.separator())
-    add(live.pinned ? "取消固定" : "固定到顶部", #selector(pinShot), "pin")
+    add(live.pinned ? "取消置顶" : "置顶", #selector(pinShot), "pin")
     if live.starred && live.hasFavoriteDetails {
       let item = menu.addItem(withTitle: "取消收藏", action: nil, keyEquivalent: "")
       item.image = NSImage(systemSymbolName: "bookmark.slash", accessibilityDescription: nil)

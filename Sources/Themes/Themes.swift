@@ -79,7 +79,7 @@ struct OhMyClipboardRoot: View {
             : .scale(scale: 0.965, anchor: .init(x: 0.76, y: 0.29)).combined(with: .opacity))
       } else if let id = shelf.confirmUnstar {
         RemovalConfirmation(
-          shelf: shelf, title: "取消这条收藏？", detail: "分组、别名和收藏快捷位也会移除。内容仍在历史中，固定状态不变。", action: "取消收藏"
+          shelf: shelf, title: "取消这条收藏？", detail: "分组、别名和收藏快捷位也会移除。内容仍在历史中，置顶状态不变。", action: "取消收藏"
         ) {
           shelf.confirmUnstar = nil
           shelf.star(id)

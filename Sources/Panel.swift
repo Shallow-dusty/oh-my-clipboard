@@ -100,7 +100,7 @@ struct PanelView: View {
           Button {
             shelf.filter(s)
           } label: {
-            Label(s, systemImage: shelf.scope == s ? "checkmark" : "circle")
+            Label(Shelf.scopeTitle(s), systemImage: shelf.scope == s ? "checkmark" : "circle")
           }
         }
         if !shelf.groups.isEmpty {
@@ -109,7 +109,7 @@ struct PanelView: View {
             Button {
               shelf.filter(g)
             } label: {
-              Label(g, systemImage: shelf.scope == g ? "checkmark" : "folder")
+              Label(Shelf.scopeTitle(g), systemImage: shelf.scope == g ? "checkmark" : "folder")
             }
           }
         }
@@ -117,7 +117,8 @@ struct PanelView: View {
         HStack(spacing: 4) {
           Text(
             shelf.board && shelf.scope == "收藏"
-              ? "全部收藏" : shelf.scope == "最近" ? "全部记录" : String(shelf.scope.prefix(8))
+              ? "全部收藏"
+              : shelf.scope == "最近" ? "全部记录" : String(Shelf.scopeTitle(shelf.scope).prefix(8))
           ).lineLimit(1)
           Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
         }.font(.system(size: 12, weight: .semibold))
@@ -142,16 +143,16 @@ struct PanelView: View {
           }.buttonStyle(GlassTool()).disabled(n + 1 >= count).accessibilityLabel("下一页")
         }
       } else {
-        ForEach(["图片", "链接", "固定"], id: \.self) { s in
+        ForEach(["图片", "链接", Shelf.pinnedScope], id: \.self) { s in
           Button {
             shelf.filter(shelf.scope == s ? "最近" : s)
           } label: {
             Image(systemName: s == "图片" ? "photo" : s == "链接" ? "link" : "pin")
               .font(.system(size: 13, weight: .medium)).frame(width: 31, height: 26)
               .symbolVariant(shelf.scope == s ? .fill : .none)
-          }.buttonStyle(GlassTool(selected: shelf.scope == s)).help(s)
+          }.buttonStyle(GlassTool(selected: shelf.scope == s)).help(Shelf.scopeTitle(s))
             .accessibilityAddTraits(shelf.scope == s ? .isSelected : [])
-            .accessibilityLabel("筛选" + s)
+            .accessibilityLabel("筛选" + Shelf.scopeTitle(s))
         }
       }
       Divider().frame(height: 14)
@@ -215,7 +216,7 @@ struct PanelView: View {
     Button("只复制") { shelf.onPaste?(c, true) }
     Button("快速查看") { shelf.preview = c.id }
     Divider()
-    Button(c.pinned ? "取消固定" : "固定到顶部") { shelf.edit(c.id) { $0.pinned.toggle() } }
+    Button(c.pinned ? "取消置顶" : "置顶") { shelf.edit(c.id) { $0.pinned.toggle() } }
     Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
     Button("命名并收藏…") {
       shelf.nickname = c.alias ?? ""
@@ -273,8 +274,8 @@ struct PanelView: View {
     Text(n < 9 ? "⌘\(n+1)" : "").id(n).font(.system(size: 11, weight: .medium)).monospacedDigit()
       .foregroundStyle(.secondary)
   }
-  func tools(_ c: Clip, compact: Bool = false) -> some View {
-    ItemActions(shelf: shelf, clip: c, compact: compact) { actions(c) }
+  func tools(_ c: Clip, compact: Bool = false, shortcut: Int? = nil) -> some View {
+    ItemActions(shelf: shelf, clip: c, compact: compact, shortcut: shortcut) { actions(c) }
   }
   var list: some View {
     ScrollViewReader { reader in
@@ -293,11 +294,11 @@ struct PanelView: View {
                           size: 13.5, weight: .medium, design: c.code ? .monospaced : .default))
                     Text(c.hint).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                   }.frame(maxWidth: .infinity, alignment: .leading)
-                  hotkey(i).frame(width: 26)
                 }.padding(.leading, 11).padding(.trailing, 4).frame(height: 49)
               }
-              tools(c).padding(.trailing, 6)
+              tools(c, shortcut: i < 9 ? i + 1 : nil).padding(.trailing, 6)
             }.background { GlassTile(selected: active, radius: 13, row: true) }
+              .revealActionsOnHover()
               .id(c.id)
           }
         }.padding(.horizontal, 9).padding(.bottom, 5)
@@ -318,6 +319,7 @@ struct PanelView: View {
             }
             .accessibilityHint(i < 9 ? "⌘\(i+1) 取用" : "")
             .overlay(alignment: .bottomTrailing) { tools(c, compact: true).offset(y: 4) }
+            .revealActionsOnHover()
             .id(c.id)
           }
         }.scrollTargetLayout().frame(height: FilmLayout.stripHeight)
@@ -370,6 +372,7 @@ struct PanelView: View {
             }.padding(.leading, 6).padding(.trailing, 2).frame(height: 28)
           }.padding(5).frame(maxWidth: .infinity).frame(height: 98)
             .background { GlassTile(selected: shelf.selected == c.id, radius: 15) }
+            .revealActionsOnHover()
             .id("slot-\(start+i)-\(c.id)")
         } else {
           Text("⌘\(i+1)").foregroundStyle(.tertiary).frame(maxWidth: .infinity).frame(height: 98)

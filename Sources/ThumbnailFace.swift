@@ -20,7 +20,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel("截屏缩略图，打开并标注")
-    setAccessibilityHelp("点右下角的更多操作可固定、收藏或另存为")
+    setAccessibilityHelp("点右下角的更多操作可置顶、收藏或另存为")
   }
   required init?(coder: NSCoder) { fatalError() }
   override func accessibilityPerformPress() -> Bool {

@@ -199,7 +199,13 @@ struct Clip: Codable, Identifiable {
   var onClose: (() -> Void)?
   let file: URL
   var failed = false
-  var base = ["最近", "图片", "链接", "固定", "收藏"]
+  // The old reserved key keeps existing user folders called “置顶” addressable.
+  static let pinnedScope = "固定"
+  static func scopeTitle(_ key: String) -> String {
+    if key == pinnedScope { return "置顶" }
+    return key == "置顶" ? "分组 · 置顶" : key
+  }
+  var base = ["最近", "图片", "链接", Shelf.pinnedScope, "收藏"]
   var groups: [String] { Array(Set(items.flatMap(\.folders))).sorted() }
   var found: [Clip] {
     let candidates = items.filter { item in
@@ -208,7 +214,7 @@ struct Clip: Codable, Identifiable {
       case "最近": match = true
       case "图片": match = item.image
       case "链接": match = item.isLink
-      case "固定": match = item.pinned
+      case Shelf.pinnedScope: match = item.pinned
       case "收藏": match = item.starred
       default: match = item.folders.contains(scope)
       }

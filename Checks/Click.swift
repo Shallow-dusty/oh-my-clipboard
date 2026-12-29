@@ -21,7 +21,9 @@ import SwiftUI
     for style in ClipStyle.allCases {
       chosen = []
       shelf.style = style
-      let view = NSHostingView(rootView: OhMyClipboardRoot(shelf: shelf))
+      // These panels live offscreen. Show the same controls as a hovered row for hit testing.
+      let view = NSHostingView(
+        rootView: OhMyClipboardRoot(shelf: shelf).environment(\.itemActionsVisible, true))
       let window = NSPanel(
         contentRect: NSRect(origin: .zero, size: style.size),
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

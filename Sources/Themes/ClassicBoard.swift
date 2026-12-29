@@ -12,14 +12,15 @@ struct ClassicBoardView<Actions: View>: View {
 
   func group(_ value: String) -> some View {
     let current = shelf.scope == value
-    let icon = ["最近": "clock", "图片": "photo", "固定": "pin", "收藏": "bookmark"][value] ?? "folder"
+    let icon =
+      ["最近": "clock", "图片": "photo", Shelf.pinnedScope: "pin", "收藏": "bookmark"][value] ?? "folder"
     return Button {
       shelf.scope = value
       shelf.selected = shelf.found.first?.id
     } label: {
       HStack(spacing: 9) {
         Image(systemName: icon).frame(width: 17)
-        Text(value).lineLimit(1).truncationMode(.middle)
+        Text(Shelf.scopeTitle(value)).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 0)
       }.padding(9).foregroundStyle(current ? ink : Color.white)
         .background(current ? background : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -70,6 +71,7 @@ struct ClassicBoardView<Actions: View>: View {
           \.colorScheme, .light
         ).padding(8)
       }
+      .revealActionsOnHover()
       .onHover { inside in
         if inside && shelf.naming == nil && shelf.addTo == nil { shelf.selected = c.id }
       }

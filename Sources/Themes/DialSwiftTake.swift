@@ -104,6 +104,7 @@ struct TakeList<Actions: View>: View {
         }.buttonStyle(.plain).padding(15).frame(width: 211).background(
           surface, in: RoundedRectangle(cornerRadius: 14)
         ).padding(EdgeInsets(top: 7, leading: 1, bottom: 10, trailing: 10))
+          .revealActionsOnHover()
           .contextMenu { actions(clip) }
       }
     }
@@ -152,6 +153,7 @@ struct TakeList<Actions: View>: View {
         ? (scheme == .dark ? Color(white: 0.25) : Color(red: 1, green: 0.92, blue: 0.89))
         : Color.clear, in: RoundedRectangle(cornerRadius: 9)
     )
+    .revealActionsOnHover()
     .contextMenu { actions(c) }.onHover { over in
       if over && shelf.addTo == nil && shelf.naming == nil { shelf.selected = c.id }
     }
