@@ -65,7 +65,7 @@ enum Nature {
 extension Clip {
   var nature: Nature {
     if image { return .picture }
-    let trimmed = String(text.prefix(100)).trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = self.trimmed
     if trimmed.hasPrefix("#"), [4, 7].contains(trimmed.count),
       trimmed.dropFirst().allSatisfy({ $0.isHexDigit })
     {
@@ -75,12 +75,13 @@ extension Clip {
         : String(trimmed.dropFirst())
       if let value = Int(body, radix: 16) { return .color(value) }
     }
-    if trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://") { return .link }
+    let prefix = trimmed.prefix(8).lowercased()
+    if prefix.hasPrefix("https://") || prefix.hasPrefix("http://") { return .link }
     if ["Ghostty", "终端", "iTerm2", "Terminal", "Xcode", "Cursor", "Visual Studio Code", "VS Code"]
       .contains(origin)
       || [
         "git ", "ls ", "pnpm ", "cargo ", "swift ", "npm ", "python ", "$ ", "docker ", "brew ",
-        "cd ",
+        "cd ", "function ", "let ", "var ", "func ",
       ].contains(where: { trimmed.hasPrefix($0) })
     {
       return .command
@@ -89,7 +90,8 @@ extension Clip {
   }
   var short: String {
     if let alias, !alias.isEmpty { return alias }
-    if case .link = nature, let url = URL(string: String(text.prefix(500))), let host = url.host {
+    if case .link = nature, let url = URL(string: String(trimmed.prefix(500))), let host = url.host
+    {
       let path = url.path == "/" ? "" : url.path.removingPercentEncoding ?? url.path
       return host + path
     }
@@ -129,32 +131,6 @@ extension Clip {
     if case .color = nature { return .monospaced }
     return .default
   }
-}
-@MainActor final class Thumbnails {
-  static let shared = Thumbnails()
-  private let cache = NSCache<NSString, NSImage>()
-  init() {
-    cache.countLimit = 110
-    cache.totalCostLimit = 34 * 1024 * 1024
-  }
-  func image(_ c: Clip, pixels: Int) -> NSImage? {
-    guard let data = c.png else { return nil }
-    let key = (c.id.uuidString + "-" + String(pixels)) as NSString
-    if let old = cache.object(forKey: key) { return old }
-    guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-    let opt: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceShouldCacheImmediately: true,
-    ]
-    guard let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, opt as CFDictionary) else {
-      return nil
-    }
-    let ns = NSImage(cgImage: thumb, size: NSSize(width: thumb.width, height: thumb.height))
-    cache.setObject(ns, forKey: key, cost: thumb.bytesPerRow * thumb.height)
-    return ns
-  }
-  func purge() { cache.removeAllObjects() }
 }
 struct PaperShape: Shape {
   var tab: CGFloat = 30
@@ -229,13 +205,15 @@ struct ClipThumbnail: View {
   let clip: Clip
   var body: some View {
     let k = clip.nature
-    if clip.image, let thumb = Thumbnails.shared.image(clip, pixels: 148) {
-      ZStack {
-        RoundedRectangle(cornerRadius: 6).fill(.white).shadow(
-          color: .black.opacity(0.13), radius: 1.5, y: 0.5)
-        Image(nsImage: thumb).resizable().scaledToFill().frame(width: 36, height: 29).clipShape(
-          RoundedRectangle(cornerRadius: 4))
-      }.frame(width: 40, height: 33).rotationEffect(.degrees(-4))
+    if clip.image {
+      ClipPicture(clip: clip, pixels: 148) { thumb in
+        ZStack {
+          RoundedRectangle(cornerRadius: 6).fill(.white).shadow(
+            color: .black.opacity(0.13), radius: 1.5, y: 0.5)
+          Image(nsImage: thumb).resizable().scaledToFill().frame(width: 36, height: 29).clipShape(
+            RoundedRectangle(cornerRadius: 4))
+        }.frame(width: 40, height: 33).rotationEffect(.degrees(-4))
+      }
     } else if case .color = k {
       ZStack {
         Circle().fill(k.paper).shadow(color: .black.opacity(0.1), radius: 1, y: 1)
@@ -279,21 +257,23 @@ struct Ticket: View {
     let shape = PaperShape(tab: b, radius: large ? 17 : 13)
     VStack(spacing: 0) {
       ZStack(alignment: .topLeading) {
-        if clip.image, let pic = Thumbnails.shared.image(clip, pixels: large ? 520 : 320) {
-          GeometryReader { bounds in
-            let ratio = pic.size.width / max(1, pic.size.height)
-            let fitted = ratio / (bounds.size.width / max(1, bounds.size.height))
-            let whole = reel || fitted < 0.68 || fitted > 1.43
-            ZStack {
-              Color(rgb: 0x232328)
-              if whole {
-                Image(nsImage: pic).resizable().scaledToFill()
-                  .frame(width: bounds.size.width, height: bounds.size.height).blur(radius: 11)
-                  .opacity(0.5)
-              }
-              Image(nsImage: pic).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
-                .frame(width: bounds.size.width, height: bounds.size.height).clipped()
-            }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
+        if clip.image {
+          ClipPicture(clip: clip, pixels: large ? 520 : 320) { pic in
+            GeometryReader { bounds in
+              let ratio = pic.size.width / max(1, pic.size.height)
+              let fitted = ratio / (bounds.size.width / max(1, bounds.size.height))
+              let whole = reel || fitted < 0.68 || fitted > 1.43
+              ZStack {
+                Color(rgb: 0x232328)
+                if whole {
+                  Image(nsImage: pic).resizable().scaledToFill()
+                    .frame(width: bounds.size.width, height: bounds.size.height).blur(radius: 11)
+                    .opacity(0.5)
+                }
+                Image(nsImage: pic).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
+                  .frame(width: bounds.size.width, height: bounds.size.height).clipped()
+              }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
+            }
           }
         } else {
           Etching(ink: k.ink)
@@ -359,10 +339,12 @@ struct SingleTicket: View {
   var body: some View {
     let k = c.nature
     HStack(spacing: 12) {
-      if let thumb = Thumbnails.shared.image(c, pixels: 264) {
-        Image(nsImage: thumb).resizable().scaledToFill().frame(width: 89, height: 46)
-          .clipShape(RoundedRectangle(cornerRadius: 6))
-          .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.36)))
+      if c.image {
+        ClipPicture(clip: c, pixels: 264) { thumb in
+          Image(nsImage: thumb).resizable().scaledToFill().frame(width: 89, height: 46)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.36)))
+        }
       } else {
         Image(systemName: c.symbol).font(.system(size: 19, weight: .medium)).symbolRenderingMode(
           .monochrome

@@ -13,10 +13,7 @@ enum TakeTheme {
     if code(clip) { return Color(red: 0.05, green: 0.45, blue: 0.34) }
     return cherry
   }
-  static func code(_ c: Clip) -> Bool {
-    ["ghostty", "xcode", "terminal", "code", "iterm", "终端"].contains(c.origin.lowercased())
-      || c.text.contains("function(") || c.text.hasPrefix("git ") || c.text.contains("=>")
-  }
+  static func code(_ c: Clip) -> Bool { c.code }
   static func kind(_ c: Clip) -> String {
     if c.image { return "图片" }
     if c.isLink { return "链接" }
@@ -35,9 +32,11 @@ struct PreviewSurface: View {
   let c: Clip
   var wheel = false
   var body: some View {
-    if let bytes = c.png, let img = NSImage(data: bytes) {
-      Image(nsImage: img).resizable().scaledToFit()
-        .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityLabel("图片预览")
+    if c.image {
+      ClipPicture(clip: c, pixels: 480) { img in
+        Image(nsImage: img).resizable().scaledToFit()
+          .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityLabel("图片预览")
+      }
     } else if let value = c.colorSample {
       VStack(spacing: 12) {
         RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: value))

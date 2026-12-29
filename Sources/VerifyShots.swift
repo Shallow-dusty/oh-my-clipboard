@@ -77,6 +77,14 @@ import UniformTypeIdentifiers
 
   var cursor = NSPoint(x: -99999, y: -99999)
   let panel = ScreenshotShelf(demo, pointer: { cursor })
+  panel.drag(true)
+  let queued = demo.items.filter { $0.image }
+  for card in queued { panel.show(card) }
+  precondition(panel.cards.isEmpty)
+  panel.drag(false)
+  precondition(panel.cards.map { $0.clip.id } == queued.reversed().map { $0.id })
+  panel.dismiss(animated: false)
+  print("PASS queued screenshots survive a drag in order")
   let oldKey = NSApp.keyWindow
   let group = Array(demo.items.filter { $0.image }.prefix(3))
   for card in group { panel.show(card) }

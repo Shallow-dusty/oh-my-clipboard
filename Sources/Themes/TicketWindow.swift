@@ -53,7 +53,6 @@ struct TicketPanelView: View {
   @Namespace private var paper
   @Namespace private var toolbar
   @FocusState private var focus: InputFocus?
-  @State private var removal: UUID?
   @State private var hover: UUID?
   @State private var hoverJob: Task<Void, Never>?
   @State private var transient: UUID?
@@ -142,7 +141,7 @@ struct TicketPanelView: View {
     Divider()
     Button("删除此条…") {
       stopHover()
-      removal = c.id
+      shelf.removeRequest(c.id)
     }
   }
   private var top: some View {
@@ -242,7 +241,7 @@ struct TicketPanelView: View {
       Menu {
         if shelf.groups.isEmpty { Text("在条目菜单里新建分组") }
         ForEach(shelf.groups, id: \.self) { g in
-          Button((g == shelf.scope ? "✓  " : "") + g) { group(g) }
+          Button((g == shelf.scope ? "✓  " : "") + Shelf.scopeTitle(g)) { group(g) }
         }
         if let id = shelf.selected {
           Divider()
@@ -255,15 +254,16 @@ struct TicketPanelView: View {
       } label: {
         HStack(spacing: 5) {
           Image(systemName: "folder")
-          Text(shelf.base.contains(shelf.scope) ? "分组" : shelf.scope).lineLimit(1).truncationMode(
-            .middle)
+          Text(shelf.base.contains(shelf.scope) ? "分组" : Shelf.scopeTitle(shelf.scope)).lineLimit(1)
+            .truncationMode(
+              .middle)
           Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .semibold))
         }.font(.system(size: 12.5, weight: .medium))
           .foregroundStyle(shelf.base.contains(shelf.scope) ? muted : accent)
           .padding(.horizontal, 6).frame(maxWidth: 99, minHeight: 30)
       }.tint(shelf.base.contains(shelf.scope) ? muted : accent).menuStyle(.borderlessButton)
         .menuIndicator(.hidden).accessibilityLabel("选择收藏分组")
-        .help(shelf.base.contains(shelf.scope) ? "收藏分组" : shelf.scope)
+        .help(shelf.base.contains(shelf.scope) ? "收藏分组" : Shelf.scopeTitle(shelf.scope))
     }.padding(.horizontal, 16).padding(.bottom, 7)
   }
   @ViewBuilder private var editing: some View {
@@ -342,8 +342,10 @@ struct TicketPanelView: View {
         isPresented: Binding(get: { transient == c.id }, set: { if !$0 { stopHover() } }),
         arrowEdge: .trailing
       ) {
-        if let i = Thumbnails.shared.image(c, pixels: 780) {
-          Image(nsImage: i).resizable().scaledToFit().frame(width: 325, height: 206).padding(7)
+        if c.image {
+          ClipPicture(clip: c, pixels: 780) { i in
+            Image(nsImage: i).resizable().scaledToFit().frame(width: 325, height: 206).padding(7)
+          }
         }
       }
       .matchedGeometryEffect(id: c.id, in: paper)
@@ -378,8 +380,10 @@ struct TicketPanelView: View {
       isPresented: Binding(get: { transient == c.id }, set: { if !$0 { stopHover() } }),
       arrowEdge: .bottom
     ) {
-      if let thumb = Thumbnails.shared.image(c, pixels: 780) {
-        Image(nsImage: thumb).resizable().scaledToFit().frame(width: 335, height: 211).padding(6)
+      if c.image {
+        ClipPicture(clip: c, pixels: 780) { thumb in
+          Image(nsImage: thumb).resizable().scaledToFit().frame(width: 335, height: 211).padding(6)
+        }
       }
     }
   }
@@ -597,9 +601,11 @@ struct TicketPanelView: View {
         }
         .buttonStyle(.plain).accessibilityLabel("关闭预览")
       }
-      if let image = Thumbnails.shared.image(c, pixels: 1400) {
-        Image(nsImage: image).resizable().scaledToFit().frame(
-          maxWidth: .infinity, maxHeight: .infinity)
+      if c.image {
+        ClipPicture(clip: c, pixels: 1400) { image in
+          Image(nsImage: image).resizable().scaledToFit().frame(
+            maxWidth: .infinity, maxHeight: .infinity)
+        }
       } else {
         ScrollView {
           Text(c.text).font(.system(size: 17, design: c.textFont)).lineSpacing(5).frame(
@@ -671,14 +677,5 @@ struct TicketPanelView: View {
     .onChange(of: shelf.addTo) { _, v in if v == nil { focus = .find } }
     .animation(spring, value: shelf.preview)
 
-    .alert(
-      "从历史与收藏删除此项？",
-      isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })
-    ) {
-      Button("删除", role: .destructive) {
-        if let id = removal { shelf.change { $0.removeAll { $0.id == id } } }
-      }
-      Button("取消", role: .cancel) {}
-    }
   }
 }

@@ -43,7 +43,7 @@ struct ClassicBoardView<Actions: View>: View {
         } else {
           Text(String(c.text.prefix(400))).font(
             .system(
-              size: 14, weight: .medium, design: c.text.hasPrefix("http") ? .monospaced : .default)
+              size: 14, weight: .medium, design: c.isLink ? .monospaced : .default)
           )
           .lineSpacing(3).lineLimit(4).multilineTextAlignment(.leading)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

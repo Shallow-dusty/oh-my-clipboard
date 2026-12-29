@@ -172,16 +172,6 @@ struct PanelView: View {
           $focus, equals: .edit
         ).onSubmit { shelf.toggleFolder(id, shelf.folder) }
         Button("加入") { shelf.toggleFolder(id, shelf.folder) }
-      } else {
-        Text("删除这条记录和收藏副本？").font(.callout)
-        Spacer()
-        Button("删除", role: .destructive) {
-          let id = shelf.prompt
-          if shelf.change({ list in list.removeAll { c in c.id == id }
-          }) {
-            shelf.cancelEdits()
-          }
-        }.foregroundStyle(.red)
       }
       Button("取消") { shelf.cancelEdits() }
     }.padding(.horizontal, 17).frame(height: shelf.reel ? 32 : 36)
@@ -238,7 +228,7 @@ struct PanelView: View {
       if c.dialSlot != nil { Button("释放快捷位") { shelf.reserve(c.id, at: nil) } }
     }
     Divider()
-    Button("删除…", role: .destructive) { shelf.prompt = c.id }
+    Button("删除…", role: .destructive) { shelf.removeRequest(c.id) }
   }
   func entry<V: View>(_ c: Clip, @ViewBuilder content: () -> V) -> some View {
     Button {
@@ -347,11 +337,13 @@ struct PanelView: View {
           VStack(spacing: 0) {
             entry(c) {
               Group {
-                if let data = c.png, let photo = NSImage(data: data) {
-                  GeometryReader { g in
-                    Image(nsImage: photo).resizable().scaledToFill()
-                      .frame(width: g.size.width, height: g.size.height)
-                      .clipped().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if c.image {
+                  ClipPicture(clip: c, pixels: 360) { photo in
+                    GeometryReader { g in
+                      Image(nsImage: photo).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
                   }
                 } else {
                   HStack(spacing: 6) {

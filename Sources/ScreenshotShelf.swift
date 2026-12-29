@@ -136,7 +136,7 @@ private final class ThumbnailPanel: NSPanel {
   private var revision = 0
   private var hovered = false, trackingMenu = false, dragging = false
   private var held: Bool { hovered || trackingMenu || dragging }
-  private var deferred: Clip?
+  private var deferred: [Clip] = []
   private(set) weak var editor: NSWindow?
   private var editors: [NSWindow] = []
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -178,8 +178,9 @@ private final class ThumbnailPanel: NSPanel {
   }
   @objc private func screenChanged() { dismiss(animated: false) }
   func prune(_ items: [Clip]) {
-    guard !cards.isEmpty else { return }
     let ids = Set(items.map(\.id))
+    deferred.removeAll { !ids.contains($0.id) }
+    guard !cards.isEmpty else { return }
     if let top = first, !ids.contains(top.id) {
       dismiss(animated: false)
       return
@@ -189,7 +190,9 @@ private final class ThumbnailPanel: NSPanel {
   }
   func show(_ clip: Clip, screen: NSScreen? = nil) {
     if dragging || trackingMenu {
-      deferred = clip
+      deferred.removeAll { $0.id == clip.id }
+      deferred.append(clip)
+      if deferred.count > 5 { deferred.removeFirst() }
       return
     }
     guard let bytes = clip.png, let image = ScreenShot.thumbnail(bytes) else { return }
@@ -231,8 +234,12 @@ private final class ThumbnailPanel: NSPanel {
     hovered = target.contains(pointer())
     lifetime.reset(now, paused: held)
     if timer == nil {
-      let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.tick() }
+      let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+        guard let self else {
+          timer.invalidate()
+          return
+        }
+        MainActor.assumeIsolated { self.tick() }
       }
       timer = t
       RunLoop.main.add(t, forMode: .common)
@@ -256,9 +263,10 @@ private final class ThumbnailPanel: NSPanel {
   }
   private func updateHold() {
     if held { lifetime.hold(now) } else { lifetime.resume(now) }
-    if let clip = deferred, !trackingMenu && !dragging {
-      deferred = nil
-      show(clip)
+    if !deferred.isEmpty && !trackingMenu && !dragging {
+      let queued = deferred
+      deferred.removeAll()
+      for clip in queued { show(clip) }
     }
   }
   func dismiss(animated: Bool = true) {
@@ -266,7 +274,7 @@ private final class ThumbnailPanel: NSPanel {
     let serial = revision
     timer?.invalidate()
     timer = nil
-    deferred = nil
+    deferred.removeAll()
     hovered = false
     trackingMenu = false
     dragging = false
@@ -276,7 +284,7 @@ private final class ThumbnailPanel: NSPanel {
     }
     cards.removeAll()
     panel.ignoresMouseEvents = true
-    let done = { [weak self] in
+    let done: @MainActor @Sendable () -> Void = { [weak self] in
       guard let self, self.revision == serial else { return }
       self.panel.orderOut(nil)
       self.log.info("Dismissed screenshot thumbnail")
@@ -331,7 +339,9 @@ private final class ThumbnailPanel: NSPanel {
       },
       copy: { [weak self] bytes in
         self?.copyResult(bytes, source: c)
-      }, done: { [weak win] in win?.close() })
+      }, edited: { [weak win] dirty in win?.isDocumentEdited = dirty },
+      cancel: { [weak win] in win?.performClose(nil) },
+      done: { [weak win] in win?.close() })
     let root = NSHostingView(rootView: content)
     root.sizingOptions = []
     win.contentView = root
@@ -351,8 +361,13 @@ private final class ThumbnailPanel: NSPanel {
       return
     }
     let result = Clip(png: bytes, origin: "截屏标注")
-    if !shelf.paused && bytes.count <= 12 * 1024 * 1024 { shelf.record(result) }
     onCopy?(result)
+    guard !shelf.paused else { return }
+    guard bytes.count <= Media.maxPNG else {
+      onError?("图片超过 12 MiB，未加入历史")
+      return
+    }
+    shelf.record(result)
   }
   func makeMenu() -> NSMenu {
     let menu = NSMenu()
@@ -450,6 +465,20 @@ private final class ThumbnailPanel: NSPanel {
 }
 
 extension ScreenshotShelf: NSWindowDelegate {
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard sender.isDocumentEdited else { return true }
+    if sender.attachedSheet == nil {
+      let alert = NSAlert()
+      alert.messageText = "放弃尚未复制的标注？"
+      alert.informativeText = "关闭后将无法恢复本次编辑。"
+      alert.addButton(withTitle: "继续编辑")
+      alert.addButton(withTitle: "放弃标注").hasDestructiveAction = true
+      alert.beginSheetModal(for: sender) { [weak sender] response in
+        if response == .alertSecondButtonReturn { sender?.close() }
+      }
+    }
+    return false
+  }
   func windowWillClose(_ notification: Notification) {
     if let win = notification.object as? NSWindow {
       editors.removeAll { $0 === win }

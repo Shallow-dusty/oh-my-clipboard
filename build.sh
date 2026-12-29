@@ -4,7 +4,12 @@ cd "$(dirname "$0")"
 scripts/sign-app.sh --check
 app="build/OhMyClipboard.app"
 mkdir -p "$app/Contents/MacOS" build/cache
-swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" -O Sources/*.swift Sources/Themes/*.swift -o "$app/Contents/MacOS/OhMyClipboard"
+sources=()
+for file in Sources/*.swift Sources/Themes/*.swift; do
+  case "$file" in Sources/Verify*) continue;; esac
+  sources+=("$file")
+done
+swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" -O "${sources[@]}" -o "$app/Contents/MacOS/OhMyClipboard"
 mkdir -p "$app/Contents/Resources/Samples"
 cp Resources/Samples/*.jpg "$app/Contents/Resources/Samples/"
 cp Resources/OhMyClipboard.icns "$app/Contents/Resources/"
@@ -16,8 +21,8 @@ cat >"$app/Contents/Info.plist" <<'XML'
 <key>CFBundleDisplayName</key><string>OhMyClipboard</string>
 <key>CFBundleIdentifier</key><string>local.quickpaste.glass</string>
 <key>CFBundleExecutable</key><string>OhMyClipboard</string>
-<key>CFBundleVersion</key><string>10</string>
-<key>CFBundleShortVersionString</key><string>0.4.4</string>
+<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>0.4.5</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
@@ -25,4 +30,8 @@ cat >"$app/Contents/Info.plist" <<'XML'
 XML
 plutil -lint "$app/Contents/Info.plist"
 scripts/sign-app.sh "$app" local.quickpaste.glass
-codesign --verify --strict "$PWD/$app"
+codesign -dv --verbose=4 "$app" 2>&1 | grep -q 'flags=.*(runtime)'
+if LC_ALL=C grep -aqE -- '--self-test|--start-trial|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then
+  echo "Unexpected test entry point in release binary" >&2
+  exit 1
+fi

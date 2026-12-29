@@ -63,21 +63,35 @@ struct InkMark {
       ctx.strokePath()
     }
   }
+  static func renderContext(width: Int, height: Int, color: CGColorSpace?) -> CGContext? {
+    var spaces: [CGColorSpace] = []
+    if let color, color.model == .rgb, !CGColorSpaceUsesExtendedRange(color) {
+      spaces.append(color)
+    }
+    spaces += [CGColorSpace(name: CGColorSpace.displayP3), CGColorSpace(name: CGColorSpace.sRGB)]
+      .compactMap { $0 }
+    for space in spaces {
+      if let ctx = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      {
+        return ctx
+      }
+    }
+    return nil
+  }
   static func export(_ bytes: Data, marks: [InkMark]) -> Data? {
     guard !marks.isEmpty else { return bytes }
     guard let src = CGImageSourceCreateWithData(bytes as CFData, nil),
+      Media.dimensions(src) != nil,
       let original = CGImageSourceCreateImageAtIndex(src, 0, nil)
     else { return nil }
     let w = original.width
     let h = original.height
     guard w > 0, h > 0, w <= 100_000_000 / h else { return nil }
-    let color = original.colorSpace?.model == .rgb ? original.colorSpace : nil
-    guard
-      let ctx = CGContext(
-        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-        space: color ?? CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { return nil }
+    guard let ctx = renderContext(width: w, height: h, color: original.colorSpace) else {
+      return nil
+    }
     let size = CGSize(width: w, height: h)
     ctx.draw(original, in: CGRect(origin: .zero, size: size))
     ctx.translateBy(x: 0, y: CGFloat(h))
@@ -102,6 +116,8 @@ struct ShotEditor: View {
   let when: Date
   let save: (Data) -> Void
   let copy: (Data) -> Void
+  let edited: (Bool) -> Void
+  let cancel: () -> Void
   let done: () -> Void
   @State private var marks: [InkMark] = []
   @State private var draft: InkMark?
@@ -146,7 +162,7 @@ struct ShotEditor: View {
           if draft == nil {
             draft = InkMark(
               tool: tool, color: NSColor(color).usingColorSpace(.sRGB) ?? .systemRed,
-              points: [scaled(change.startLocation)], thickness: 3.2 / size.width)
+              points: [scaled(change.startLocation)], thickness: 3.2 * (zoom ? 2 : 1) / size.width)
           }
           if tool == .pen {
             draft?.points.append(scaled(change.location))
@@ -222,7 +238,9 @@ struct ShotEditor: View {
         }
       }.background(Color(nsColor: .underPageBackgroundColor))
     }.frame(minWidth: 510, minHeight: 280)
-      .onExitCommand { done() }
+      .onChange(of: marks.count) { _, count in edited(count > 0 && lastCopiedCount != count) }
+      .onChange(of: lastCopiedCount) { _, count in edited(!marks.isEmpty && count != marks.count) }
+      .onExitCommand { cancel() }
       .alert("无法生成标注图片", isPresented: $failure) { Button("好", role: .cancel) {} }
   }
 }

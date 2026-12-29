@@ -20,6 +20,7 @@ const {CustomEditor}=await import(url('modes/interactive/components/custom-edito
 const {KeybindingsManager}=await import(url('core/keybindings.js'));
 const {APP_TITLE}=await import(url('config.js'));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'oh-my-clipboard-pi-'));
+try {
 process.env.TMPDIR=dir;
 const keybindings=KeybindingsManager.create(agent);
 let pending, result;
@@ -32,5 +33,9 @@ assert.equal(path.dirname(result),dir);
 assert.match(path.basename(result),/^pi-clipboard-[a-f0-9-]+\.png$/);
 assert(fs.readFileSync(result).equals(png));
 console.log('PASS Pi',v,APP_TITLE,'Ctrl+V -> synthetic PNG -> local editor path, no submit');
-fs.unlinkSync(result);
-fs.rmdirSync(dir);
+} finally {
+  for (const name of fs.readdirSync(dir)) {
+    if (/^pi-clipboard-[a-f0-9-]+\.png$/.test(name)) fs.unlinkSync(path.join(dir, name));
+  }
+  fs.rmdirSync(dir);
+}

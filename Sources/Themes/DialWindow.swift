@@ -5,15 +5,17 @@ struct DialSwatch: View {
   let item: Clip
   var large = false
   var body: some View {
-    if let bytes = item.png, let image = NSImage(data: bytes) {
-      Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+    if item.image {
+      ClipPicture(clip: item, pixels: large ? 960 : 112) { image in
+        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+      }
     } else if large {
       Text(String(item.text.prefix(350))).font(.system(size: 16, design: .serif)).lineLimit(7)
         .multilineTextAlignment(.leading).padding(10).frame(
           maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     } else {
       Image(
-        systemName: item.text.starts(with: "https://")
+        systemName: item.isLink
           ? "link" : item.text.contains("\n") ? "text.alignleft" : "textformat"
       ).font(.system(size: 16)).foregroundStyle(.secondary)
     }
@@ -22,7 +24,6 @@ struct DialSwatch: View {
 struct DialPanelView: View {
   @ObservedObject var shelf: Shelf
   @FocusState private var focus: Bool
-  @State var removal: UUID?
 
   @ViewBuilder func actions(_ c: Clip) -> some View {
     Button("只复制") { shelf.onPaste?(c, true) }
@@ -60,7 +61,7 @@ struct DialPanelView: View {
       }
     }
     Divider()
-    Button("删除此条…") { removal = c.id }
+    Button("删除此条…") { shelf.removeRequest(c.id) }
   }
   @Environment(\.colorScheme) var scheme
   private var panelBG: Color {
@@ -136,10 +137,13 @@ struct DialPanelView: View {
       Spacer()
       if !shelf.groups.isEmpty {
         Menu {
-          ForEach(shelf.groups, id: \.self) { g in Button(g) { shelf.filter(g) } }
+          ForEach(shelf.groups, id: \.self) { g in Button(Shelf.scopeTitle(g)) { shelf.filter(g) } }
         } label: {
-          Label(shelf.groups.contains(shelf.scope) ? shelf.scope : "分组", systemImage: "folder")
-            .lineLimit(1)
+          Label(
+            shelf.groups.contains(shelf.scope) ? Shelf.scopeTitle(shelf.scope) : "分组",
+            systemImage: "folder"
+          )
+          .lineLimit(1)
         }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true).frame(
           maxWidth: 115, alignment: .trailing)
       }
@@ -265,14 +269,5 @@ struct DialPanelView: View {
       shelf.filter(shelf.scope)
     }
 
-    .alert(
-      "从历史和收藏中删除此项？",
-      isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })
-    ) {
-      Button("删除", role: .destructive) {
-        if let id = removal { shelf.change { $0.removeAll { $0.id == id } } }
-      }
-      Button("取消", role: .cancel) {}
-    }
   }
 }

@@ -14,12 +14,36 @@ final class QuickWindow: NSPanel {
 }
 
 @MainActor final class Driver: NSObject, NSApplicationDelegate, NSMenuDelegate {
-  static func live() -> Shelf {
-    Shelf(
-      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("QuickPaste-Glass/favorites.plist"))
+  static var file: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("QuickPaste-Glass/favorites.plist")
   }
-  var shelf = CommandLine.arguments.contains("--preview") ? Shelf.sandbox() : Driver.live()
+  var shelf: Shelf
+  var instance: InstanceLock?
+  var loading = false
+  var terminationSignal: DispatchSourceSignal?
+  var feedbackID = UUID()
+  let conversion = DispatchQueue(label: "local.quickpaste.glass.convert", qos: .userInitiated)
+  var generation = 0
+  var pendingInputs = 0
+  init(shelf: Shelf, instance: InstanceLock? = nil) {
+    self.shelf = shelf
+    self.instance = instance
+    super.init()
+  }
+  private func startLive() {
+    loading = true
+    let file = shelf.file
+    Favorites.io.async { [weak self] in
+      let records = try? Favorites.read(file)
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.shelf.load(records)
+        self.loading = false
+        self.install()
+      }
+    }
+  }
   let detail = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
     defer: false)
@@ -73,13 +97,17 @@ final class QuickWindow: NSPanel {
   func waitForAccess() {
     authCheck?.invalidate()
     authCheck = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+      guard let self else {
+        timer.invalidate()
+        return
+      }
       MainActor.assumeIsolated {
-        guard let self, self.auto else {
-          timer.invalidate()
+        guard self.auto else {
+          self.authCheck?.invalidate()
           return
         }
         if AXIsProcessTrusted() {
-          timer.invalidate()
+          self.authCheck?.invalidate()
           self.publish()
           self.bar.button?.title = "直贴已开启"
           self.clearFeedback()
@@ -89,6 +117,7 @@ final class QuickWindow: NSPanel {
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
+    if loading { return true }
     if !shelf.showsMenuBar { showSettings() } else if !panel.isVisible { open() }
     return true
   }
@@ -121,8 +150,10 @@ final class QuickWindow: NSPanel {
     let frame = panel.frame
     let bounds = panel.screen?.visibleFrame ?? screenBounds
     let target: NSRect
-    if shelf.theme == .glass && shelf.reel, let png = c.png, let image = NSImage(data: png) {
-      target = FilmLayout.preview(image: image.size, panel: frame, screen: bounds)
+    if shelf.theme == .glass && shelf.reel, let png = c.png,
+      let src = Media.source(png, type: .png), let size = Media.dimensions(src)
+    {
+      target = FilmLayout.preview(image: size, panel: frame, screen: bounds)
     } else {
       let width = min(360, bounds.width - 20)
       let height = min(270, bounds.height - 20)
@@ -246,26 +277,21 @@ final class QuickWindow: NSPanel {
     detail.hasShadow = true
     detail.level = .floating
     detail.hidesOnDeactivate = false
-    install()
+    signal(SIGTERM, SIG_IGN)
+    let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    stop.setEventHandler { [weak self] in self?.quit() }
+    stop.resume()
+    terminationSignal = stop
+    if shelf.sample { install() } else { startLive() }
   }
-  func install() {
+  func install(present: Bool = true) {
     panel.isMovableByWindowBackground = false
     savedLocation = shelf.sample ? nil : PanelLocation.read(from: settings)
     shelf.positionSaved = savedLocation != nil
     shelf.onMovePanel = { [weak self] frame in self?.remember(frame) }
     shelf.onResetPosition = { [weak self] in self?.resetPosition() }
     subscriptions.removeAll()
-    let trial = !shelf.sample && CommandLine.arguments.contains("--start-trial")
     if !shelf.sample {
-      if trial {
-        settings.set(true, forKey: "Trial")
-        settings.set(true, forKey: "Direct")
-        settings.set(true, forKey: "Pi")
-        settings.set(true, forKey: "Clear")
-        settings.set("玻璃", forKey: "Theme")
-        settings.set(false, forKey: "NoShortcut")
-        settings.set(false, forKey: "Paused")
-      }
       bindVisibility()
       configureThumbnails()
       shelf.theme = PasteTheme(rawValue: settings.string(forKey: "Theme") ?? "") ?? .glass
@@ -280,9 +306,16 @@ final class QuickWindow: NSPanel {
     shelf.onQuit = { NSApp.terminate(nil) }
     shelf.onLive = { [weak self] in
       guard let self, self.shelf.sample else { return }
+      guard let lock = InstanceLock(directory: Driver.file.deletingLastPathComponent()) else {
+        self.shelf.message = "已有实例或无法访问收藏目录。"
+        return
+      }
+      self.instance = lock
       self.close()
-      self.shelf = Driver.live()
-      self.install()
+      self.settingsWindow?.close()
+      self.settingsWindow = nil
+      self.shelf = Shelf(Driver.file, deferRead: true)
+      self.startLive()
     }
     shelf.onAccept = { [weak self] record in
       guard let self else { return }
@@ -317,12 +350,25 @@ final class QuickWindow: NSPanel {
         }
         return true
       }
-      if self.shelf.confirming { return true }
-      if self.shelf.welcome || self.shelf.editing { return false }
       let flags = e.modifierFlags.intersection([.command, .control, .option, .shift])
+      if self.shelf.confirming {
+        if e.keyCode == 48 && (flags.isEmpty || flags == .shift) {
+          self.shelf.confirmSelected.toggle()
+        } else if flags.isEmpty && [36, 76, 49].contains(e.keyCode) {
+          if self.shelf.confirmSelected {
+            self.shelf.confirmAction()
+          } else {
+            self.shelf.cancelEdits()
+          }
+        }
+        return true
+      }
+      if self.shelf.welcome || self.shelf.editing { return false }
       if (flags == .command && e.keyCode == 16)
-        || (flags.isEmpty && e.keyCode == 49 && self.shelf.query.isEmpty)
+        || (flags.isEmpty && e.keyCode == 49
+          && (self.shelf.query.isEmpty || self.shelf.preview != nil))
       {
+        guard self.shelf.supportsPreview else { return false }
         self.shelf.preview = self.shelf.preview == nil ? self.shelf.selected : nil
         return true
       }
@@ -330,7 +376,8 @@ final class QuickWindow: NSPanel {
         self.shelf.switchTo(style)
         return true
       }
-      if e.modifierFlags.contains(.command), let symbol = e.charactersIgnoringModifiers,
+      if flags == .command || flags == [.command, .option],
+        let symbol = e.charactersIgnoringModifiers,
         let index = Int(symbol), (1...9).contains(index)
       {
         self.shelf.pick(index - 1, copy: e.modifierFlags.contains(.option))
@@ -344,6 +391,14 @@ final class QuickWindow: NSPanel {
         if e.keyCode == 2, let id = self.shelf.selected {
           self.shelf.requestFavorite(id)
           return true
+        }
+      }
+      if [123, 124, 125, 126, 116, 121].contains(e.keyCode) {
+        guard flags.isEmpty else { return false }
+        if (e.keyCode == 123 || e.keyCode == 124) && !self.shelf.query.isEmpty
+          && self.shelf.preview == nil
+        {
+          return false
         }
       }
       if self.shelf.board {
@@ -362,7 +417,7 @@ final class QuickWindow: NSPanel {
         self.shelf.move(e.keyCode == 123 || e.keyCode == 126 ? -1 : 1)
         return true
       }
-      if e.keyCode == 36 || e.keyCode == 76 {
+      if (flags.isEmpty || flags == .option) && (e.keyCode == 36 || e.keyCode == 76) {
         self.shelf.choose(e.modifierFlags.contains(.option))
         return true
       }
@@ -385,13 +440,14 @@ final class QuickWindow: NSPanel {
       guard let self, !self.shelf.sample else { return }
       self.settings.set(clear, forKey: "Clear")
     }.store(in: &subscriptions)
+    guard present else { return }
     if !shelf.sample && settings.bool(forKey: "Trial") {
       shelf.welcome = false
       if !settings.bool(forKey: "Paused") { toggle() } else if !shortcutOptedOut { register() }
       if auto && !AXIsProcessTrusted() {
-        if trial { requestDirect() } else { waitForAccess() }
+        waitForAccess()
       }
-      if !shelf.showsMenuBar && !trial { showSettings() }
+      if !shelf.showsMenuBar { showSettings() }
       publish()
       return
     }
@@ -425,6 +481,7 @@ final class QuickWindow: NSPanel {
   @objc func liveMode() { shelf.onLive?() }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
+    if loading { return }
     func item(_ label: String, _ act: Selector, _ check: Bool = false) {
       let i = menu.addItem(withTitle: label, action: act, keyEquivalent: "")
       i.target = self
@@ -484,7 +541,7 @@ final class QuickWindow: NSPanel {
     process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     process.arguments = ["-i", "-c", "-x"]
     process.terminationHandler = { [weak self] _ in
-      DispatchQueue.main.async {
+      Task { @MainActor [weak self] in
         self?.captureProcess = nil
         self?.poll()
       }
@@ -498,7 +555,9 @@ final class QuickWindow: NSPanel {
     }
   }
   func focusedWindow(_ app: NSRunningApplication?) -> AXUIElement? {
-    guard auto, let app, let id = app.bundleIdentifier, allowsTarget(id) else { return nil }
+    guard auto, let app, app.processIdentifier != getpid(), let id = app.bundleIdentifier,
+      allowsTarget(id)
+    else { return nil }
     var v: CFTypeRef?
     let status = AXUIElementCopyAttributeValue(
       AXUIElementCreateApplication(app.processIdentifier), kAXFocusedWindowAttribute as CFString, &v
@@ -600,6 +659,7 @@ final class QuickWindow: NSPanel {
     }
     clock?.invalidate()
     clock = nil
+    generation += 1
     shelf.paused.toggle()
     bar.button?.image = NSImage(
       systemSymbolName: shelf.paused ? "pause.circle" : "clipboard",
@@ -616,18 +676,42 @@ final class QuickWindow: NSPanel {
     clock?.tolerance = 0.03
   }
   func poll() {
-    if shelf.paused { return }
-    let pb = NSPasteboard.general
+    guard !shelf.sample, !shelf.paused else { return }
+    let app = NSWorkspace.shared.frontmostApplication
+    poll(
+      .general, origin: app?.localizedName ?? "", bundle: app?.bundleIdentifier ?? "",
+      pid: app?.processIdentifier)
+  }
+  func poll(_ pb: NSPasteboard, origin: String, bundle: String, pid: pid_t?) {
+    guard !shelf.paused else { return }
     let stamp = pb.changeCount
     guard stamp != last else { return }
     last = stamp
-    let app = NSWorkspace.shared.frontmostApplication
-    let id = app?.bundleIdentifier ?? ""
-    guard var entry = Clip.read(pb, from: app?.localizedName ?? id, bundle: id),
-      pb.changeCount == stamp
-    else { return }
+    guard let input = Clip.input(pb, from: origin, bundle: bundle), pb.changeCount == stamp else {
+      return
+    }
+    let external = pid != nil && pid != getpid() && !bundle.isEmpty
+    if case .ready(let entry) = input, pendingInputs == 0 {
+      accept(entry, external: external)
+      return
+    }
+    guard pendingInputs < 4 else { return }
+    pendingInputs += 1
+    let token = generation
+    conversion.async { [weak self] in
+      let converted = autoreleasepool { input.resolve() }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.pendingInputs -= 1
+        guard token == self.generation, !self.shelf.paused, let converted else { return }
+        self.accept(converted, external: external)
+      }
+    }
+  }
+  private func accept(_ clip: Clip, external: Bool) {
+    var entry = clip
     let shot = entry.png.map(ScreenShot.isCapture) ?? false
-    guard shot || (app != nil && app?.processIdentifier != getpid() && !id.isEmpty) else { return }
+    guard shot || external else { return }
     if shot {
       entry.origin = "截屏"
       entry.bundleID = "com.apple.screencaptureui"
@@ -722,7 +806,8 @@ final class QuickWindow: NSPanel {
   }
   @objc func open() {
     if panel.isVisible { close() }
-    destination = NSWorkspace.shared.frontmostApplication
+    destination = shelf.sample ? nil : NSWorkspace.shared.frontmostApplication
+    if destination?.processIdentifier == getpid() { destination = nil }
     originalWindow = focusedWindow(destination)
     targetWasPi =
       pi && destination?.bundleIdentifier == "com.mitchellh.ghostty" && isPi(originalWindow)
@@ -736,7 +821,11 @@ final class QuickWindow: NSPanel {
     setAnchor()
     shelf.selected =
       shelf.usesSlots ? shelf.dial.compactMap { $0 }.first?.id : shelf.found.first?.id
-    if !shelf.failed { shelf.message = "" }
+    if shelf.unsaved {
+      shelf.message = "收藏未保存，请检查磁盘空间和权限。"
+    } else if !shelf.failed {
+      shelf.message = ""
+    }
     shelf.feedback = auto && originalWindow != nil ? "单击粘贴 · ⌥ 只复制" : "只复制模式"
     place(shelf.style)
     panel.makeKeyAndOrderFront(nil)
@@ -763,16 +852,19 @@ final class QuickWindow: NSPanel {
       watch = nil
     }
     shelf.cancelEdits()
+    Thumbnails.shared.purge()
     detail.orderOut(nil)
     if detail.parent != nil { panel.removeChildWindow(detail) }
     panel.orderOut(nil)
   }
   func clearFeedback() {
+    let token = UUID()
+    feedbackID = token
     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-      self?.bar.button?.title = ""
+      if self?.feedbackID == token { self?.bar.button?.title = "" }
     }
   }
-  func paste(_ c: Clip, only: Bool) {
+  func paste(_ c: Clip, only: Bool, board: NSPasteboard? = nil) {
     guard !shelf.welcome else { return }
     if shelf.sample {
       let now = UUID()
@@ -787,7 +879,7 @@ final class QuickWindow: NSPanel {
     thumbnails?.dismiss(animated: false)
     let piImage = targetWasPi && c.image
     close()
-    let pb = NSPasteboard.general
+    let pb = board ?? NSPasteboard.general
     guard c.put(pb) else {
       bar.button?.title = "复制失败"
       clearFeedback()
@@ -797,12 +889,14 @@ final class QuickWindow: NSPanel {
     let expected = last
     bar.button?.title = "已复制"
     clearFeedback()
+    let token = feedbackID
+    guard target != nil, !only else { return }
     let canPaste = target?.bundleIdentifier.map { allowsTarget($0) } ?? false
-    if !only && auto && !canPaste { bar.button?.title = "已复制 · 未授权此应用" }
-    if !only && auto && target?.bundleIdentifier == "com.mitchellh.ghostty" && c.image && !piImage {
+    if auto && !canPaste { bar.button?.title = "已复制 · 未授权此应用" }
+    if auto && target?.bundleIdentifier == "com.mitchellh.ghostty" && c.image && !piImage {
       bar.button?.title = "已复制 · 手动 ⌃V"
     }
-    guard !only, auto, canPaste, let app = target, app.processIdentifier != getpid()
+    guard auto, canPaste, let app = target, app.processIdentifier != getpid()
     else { return }
     let bundle = app.bundleIdentifier ?? ""
     guard let expectedWindow = originalWindow,
@@ -815,20 +909,36 @@ final class QuickWindow: NSPanel {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
         pb.changeCount == expected, let now = self.focusedWindow(app), CFEqual(now, expectedWindow),
         !piImage || (self.pi && self.isPi(now)),
+        let code = PasteLayout.key(for: flags), let source = CGEventSource(stateID: .privateState),
         let down = CGEvent(
-          keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+          keyboardEventSource: source, virtualKey: code, keyDown: true),
         let up = CGEvent(
-          keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+          keyboardEventSource: source, virtualKey: code, keyDown: false)
       else { return }
 
       down.flags = flags
       up.flags = flags
       down.postToPid(app.processIdentifier)
       up.postToPid(app.processIdentifier)
-      self.bar.button?.title = ""
+      if self.feedbackID == token { self.bar.button?.title = "" }
     }
   }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard !shelf.sample, !shelf.writer.flush() else { return .terminateNow }
+    let warning = NSAlert()
+    warning.messageText = "部分收藏修改未能保存"
+    warning.informativeText = "退出会丢失未保存的修改。请检查磁盘空间和目录权限后重试。"
+    warning.addButton(withTitle: "返回")
+    warning.addButton(withTitle: "仍然退出").hasDestructiveAction = true
+    return warning.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+  }
   func applicationWillTerminate(_ note: Notification) {
+    generation += 1
+    if let process = captureProcess, process.isRunning {
+      process.terminationHandler = nil
+      process.terminate()
+    }
+    shelf.writer.flush()
     thumbnails?.dismiss(animated: false)
     authCheck?.invalidate()
     if !shelf.sample {
@@ -840,15 +950,27 @@ final class QuickWindow: NSPanel {
     if let handler { RemoveEventHandler(handler) }
   }
 }
-try MainActor.assumeIsolated {
-  let app = NSApplication.shared
-  if let i = CommandLine.arguments.firstIndex(of: "--self-test"),
-    CommandLine.arguments.count > i + 1
-  {
-    try verify(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
-    exit(0)
+#if SELF_TEST
+  try MainActor.assumeIsolated {
+    guard CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--self-test" else {
+      exit(2)
+    }
+    try verify(URL(fileURLWithPath: CommandLine.arguments[2]))
   }
-  let driver = Driver()
-  app.delegate = driver
-  withExtendedLifetime(driver) { app.run() }
-}
+#else
+  MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let driver: Driver
+    if CommandLine.arguments.contains("--preview") {
+      driver = Driver(shelf: .sandbox())
+    } else {
+      guard let lock = InstanceLock(directory: Driver.file.deletingLastPathComponent()) else {
+        NSLog("OhMyClipboard is running or its support directory is not writable.")
+        exit(1)
+      }
+      driver = Driver(shelf: Shelf(Driver.file, deferRead: true), instance: lock)
+    }
+    app.delegate = driver
+    withExtendedLifetime(driver) { app.run() }
+  }
+#endif

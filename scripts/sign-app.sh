@@ -2,6 +2,10 @@
 # A private workstation may supply a stricter, pinned signing policy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if ! { [[ $# == 1 && "${1:-}" == --check ]] || [[ $# == 2 && "${2:-}" == local.quickpaste.glass ]]; }; then
+  echo "Usage: $0 --check | APP_PATH local.quickpaste.glass" >&2
+  exit 2
+fi
 if [[ -x scripts/sign-macos.sh ]]; then
   exec scripts/sign-macos.sh "$@"
 fi
@@ -27,5 +31,5 @@ if [[ "$expected" != local.quickpaste.glass || ! -d "$app" || -L "$app" ||
   echo "Invalid application bundle." >&2
   exit 1
 fi
-codesign --force --timestamp=none --sign "$selected" "$app"
+codesign --force --options runtime --timestamp=none --sign "$selected" "$app"
 codesign --verify --deep --strict "$app"

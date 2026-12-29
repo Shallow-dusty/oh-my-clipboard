@@ -156,6 +156,7 @@ extension Shelf {
     switch request.kind {
     case .history:
       // Ordinary items live in memory only. Never rewrite the retained file for this action.
+      Thumbnails.shared.purge()
       items.removeAll { request.ids.contains($0.id) && !$0.kept }
       if !found.contains(where: { $0.id == selected }) { selected = found.first?.id }
     case .favorites:
@@ -209,7 +210,6 @@ struct RemovalConfirmation: View {
   let title: String
   let detail: String
   let action: String
-  let confirm: () -> Void
   var body: some View {
     ZStack {
       Color.black.opacity(0.17).contentShape(Rectangle()).onTapGesture { shelf.cancelEdits() }
@@ -220,7 +220,19 @@ struct RemovalConfirmation: View {
         HStack {
           Spacer()
           Button("取消") { shelf.cancelEdits() }
-          Button(action, role: .destructive, action: confirm)
+            .overlay {
+              if !shelf.confirmSelected {
+                RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2)
+                  .allowsHitTesting(false)
+              }
+            }
+          Button(action, role: .destructive) { shelf.confirmAction() }
+            .overlay {
+              if shelf.confirmSelected {
+                RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2)
+                  .allowsHitTesting(false)
+              }
+            }
             .buttonStyle(.borderedProminent).tint(.red)
         }.controlSize(.large)
       }.padding(20).frame(width: 322).background(

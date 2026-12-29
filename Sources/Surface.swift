@@ -85,9 +85,11 @@ struct Mark: View {
   let c: Clip
   var body: some View {
     Group {
-      if let data = c.png, let img = NSImage(data: data) {
-        Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 27).clipShape(
-          RoundedRectangle(cornerRadius: 6))
+      if c.image {
+        ClipPicture(clip: c, pixels: 96) { img in
+          Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 27).clipShape(
+            RoundedRectangle(cornerRadius: 6))
+        }
       } else if let color = c.colorSample {
         RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: color).gradient).frame(
           width: 28, height: 28
@@ -107,8 +109,10 @@ struct ContentPreview: View {
   let c: Clip
   var detail = false
   var body: some View {
-    if let bytes = c.png, let image = NSImage(data: bytes) {
-      Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
+    if c.image {
+      ClipPicture(clip: c, pixels: detail ? 1440 : 400) { image in
+        Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
+      }
     } else if let color = c.colorSample {
       RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: color)).overlay(
         Text(c.text).font(.system(size: detail ? 23 : 13, weight: .semibold, design: .monospaced))
@@ -123,7 +127,6 @@ struct ContentPreview: View {
   }
 }
 extension Clip {
-  var code: Bool { ["终端", "Terminal", "Xcode", "Ghostty"].contains(origin) }
   var hint: String {
     let minutes = max(0, Int(-when.timeIntervalSinceNow / 60))
     let ago =

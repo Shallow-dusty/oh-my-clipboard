@@ -65,16 +65,20 @@ struct FilmTile: View {
   private var snippet: String {
     let text = clip.text.prefix(160)
     if clip.isLink {
-      return String(text.dropFirst(text.hasPrefix("https://") ? 8 : 7))
+      return String(
+        clip.trimmed.dropFirst(clip.trimmed.prefix(8).lowercased() == "https://" ? 8 : 7).prefix(
+          160))
     }
     return String(text)
   }
   var body: some View {
     VStack(spacing: 6) {
       Group {
-        if let bytes = clip.png, let image = NSImage(data: bytes) {
-          Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(3)
+        if clip.image {
+          ClipPicture(clip: clip, pixels: 288) { image in
+            Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+              .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(3)
+          }
         } else if clip.colorSample != nil {
           ContentPreview(c: clip).padding(3)
         } else {

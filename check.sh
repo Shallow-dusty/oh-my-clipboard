@@ -4,11 +4,15 @@ cd "$(dirname "$0")"
 mkdir -p private build/cache
 if [[ "${1:-}" == --source-only ]]; then
   shift
-  swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" Sources/*.swift Sources/Themes/*.swift -o build/SourceChecks
-  executable=build/SourceChecks
 else
-  executable=build/OhMyClipboard.app/Contents/MacOS/OhMyClipboard
+  app=build/OhMyClipboard.app
+  codesign --verify --strict --deep "$app"
+  codesign -dv --verbose=4 "$app" 2>&1 | grep -q 'flags=.*(runtime)'
+  for photo in Resources/Samples/*.jpg; do cmp "$photo" "$app/Contents/$photo"; done
+  if LC_ALL=C grep -aqE -- '--self-test|--start-trial|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then exit 1; fi
 fi
-"$executable" --self-test "$PWD/private" "$@"
-swiftc -swift-version 5 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" -parse-as-library Sources/{Clippings,Panel,Surface,Samples,PanelControls,GlassControls,FilmStrip,ItemActions}.swift Sources/Themes/*.swift Checks/Click.swift Checks/Optics.swift -o build/Click
+flags=(-whole-module-optimization -Onone -swift-version 6 -warnings-as-errors -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache")
+swiftc "${flags[@]}" -DSELF_TEST Sources/*.swift Sources/Themes/*.swift -o build/SourceChecks
+build/SourceChecks --self-test "$PWD/private" "$@"
+swiftc "${flags[@]}" -parse-as-library Sources/{Clippings,Storage,Media,Panel,Surface,Samples,PanelControls,GlassControls,FilmStrip,ItemActions}.swift Sources/Themes/*.swift Checks/Click.swift Checks/Optics.swift -o build/Click
 build/Click

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor func verify(_ out: URL) throws {
+  try verifyAudit(out)
   try verifyPanelControls(out)
   try verifyScreenshots(out)
   let tour = Shelf.sandbox()
@@ -40,7 +41,7 @@ import SwiftUI
       w.contentView = host
       host.frame = rect
       w.displayIfNeeded()
-      RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.48))
       host.layoutSubtreeIfNeeded()
       precondition(host.bounds.width == rect.width && host.bounds.height == rect.height)
       precondition(themes.items.map(\.id) == original)
@@ -57,6 +58,7 @@ import SwiftUI
   }
   print("PASS four themes × three views, shared history and Pi window routing")
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
   let path = dir.appendingPathComponent("test.plist")
   let pb = NSPasteboard.withUniqueName()
   defer { pb.releaseGlobally() }
@@ -171,6 +173,7 @@ import SwiftUI
   wheel.record(Clip(text: "https://example.test/one", origin: "网页"))
   wheel.filter("链接")
   precondition(wheel.found.count == 1)
+  precondition(wheel.writer.flush())
   try FileManager.default.removeItem(at: wheel.file)
   for style in ClipStyle.allCases {
     s.style = style
