@@ -1,0 +1,196 @@
+import AppKit
+import SwiftUI
+
+struct Surface<Content: View>: View {
+  let clear: Bool
+  @ViewBuilder var content: () -> Content
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.colorScheme) private var scheme
+  private let outline = RoundedRectangle(cornerRadius: 25, style: .continuous)
+  var body: some View {
+    let opaque = solid || contrast == .increased
+    content().frame(maxWidth: .infinity, maxHeight: .infinity)
+      .shadow(color: clear && !opaque ? .black.opacity(0.25) : .clear, radius: 1, y: 0.5)
+      .background {
+        if opaque {
+          outline.fill(Color(nsColor: .windowBackgroundColor))
+        } else if clear {
+          outline.fill(.black.opacity(0.42)).glassEffect(.clear, in: outline)
+            .background { TranslucentBackdrop().opacity(0.32).clipShape(outline) }
+        } else {
+          outline.fill(.clear).glassEffect(.regular, in: outline)
+        }
+      }
+      .overlay(
+        outline.strokeBorder(.primary.opacity(opaque ? 0.32 : 0.09), lineWidth: 0.5)
+          .allowsHitTesting(false)
+      )
+      .clipShape(outline)
+      .environment(\.colorScheme, clear && !opaque ? .dark : scheme)
+  }
+}
+
+struct SoftPress: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) var reduced
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
+      .scaleEffect(configuration.isPressed && !reduced ? 0.978 : 1)
+      .animation(
+        reduced ? nil : .spring(response: 0.21, dampingFraction: 0.74),
+        value: configuration.isPressed)
+  }
+}
+
+@MainActor private enum SourceIcons {
+  static let cache = NSCache<NSString, NSImage>()
+  static func icon(_ bundle: String?) -> NSImage? {
+    guard let bundle else { return nil }
+    if let hit = cache.object(forKey: bundle as NSString) { return hit }
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
+      return nil
+    }
+    let icon = NSWorkspace.shared.icon(forFile: url.path)
+    icon.size = NSSize(width: 36, height: 36)
+    cache.setObject(icon, forKey: bundle as NSString)
+    return icon
+  }
+}
+
+struct Mark: View {
+  let c: Clip
+  var body: some View {
+    Group {
+      if let data = c.png, let img = NSImage(data: data) {
+        Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 27).clipShape(
+          RoundedRectangle(cornerRadius: 6))
+      } else if let color = c.colorSample {
+        RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: color).gradient).frame(
+          width: 28, height: 28
+        ).overlay(
+          RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+      } else if let icon = SourceIcons.icon(c.bundleID) {
+        Image(nsImage: icon).resizable().scaledToFit().frame(width: 33, height: 33)
+      } else {
+        Image(systemName: c.isLink ? "link" : "doc.text").font(.system(size: 19)).foregroundStyle(
+          .secondary)
+      }
+    }.frame(width: 36, height: 34)
+  }
+}
+
+struct ContentPreview: View {
+  let c: Clip
+  var detail = false
+  var body: some View {
+    if let bytes = c.png, let image = NSImage(data: bytes) {
+      Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
+    } else if let color = c.colorSample {
+      RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: color)).overlay(
+        Text(c.text).font(.system(size: detail ? 23 : 13, weight: .semibold, design: .monospaced))
+          .foregroundStyle(.white).shadow(radius: 4))
+    } else {
+      Text(String(c.text.prefix(detail ? 16000 : 240)))
+        .font(.system(size: detail ? 15 : 13, design: c.code ? .monospaced : .default))
+        .foregroundStyle(c.isLink ? Color.accentColor : .primary).multilineTextAlignment(.leading)
+        .lineSpacing(3)
+        .lineLimit(detail ? nil : 5).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+extension Clip {
+  var code: Bool { ["终端", "Terminal", "Xcode", "Ghostty"].contains(origin) }
+  var hint: String {
+    let minutes = max(0, Int(-when.timeIntervalSinceNow / 60))
+    let ago =
+      minutes < 1
+      ? "刚刚"
+      : minutes < 60
+        ? "\(minutes) 分钟前"
+        : minutes < 1440 ? "\(minutes/60) 小时前" : when.formatted(.dateTime.month().day())
+    return origin + " · " + ago
+  }
+}
+struct DetailView: View {
+  let item: Clip
+  let clear: Bool
+  var body: some View {
+    Surface(clear: clear) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack {
+          Mark(c: item)
+          Text(item.alias ?? item.origin).font(.headline).lineLimit(1)
+          Spacer()
+          Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file))
+            .foregroundStyle(.secondary).font(.caption)
+        }
+        if item.image || item.colorSample != nil {
+          ContentPreview(c: item, detail: true).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+          ScrollView { ContentPreview(c: item, detail: true) }
+        }
+      }.padding(17)
+    }
+  }
+}
+struct Welcome: View {
+  @ObservedObject var shelf: Shelf
+  var body: some View {
+    VStack(spacing: 15) {
+      Image(systemName: "clipboard").font(.system(size: 36, weight: .light)).foregroundStyle(.tint)
+      Text("OhMyClipboard").font(.title2.bold())
+      Text("在输入处按 ⌃⌘V，点一下取回文字或截图。").font(.body)
+      Text("开始记录会注册快捷键，收集之后复制的内容。\n普通历史退出即清空。固定与收藏以明文保存在本机。\n默认只复制，可从菜单栏开启单击自动粘贴。")
+        .multilineTextAlignment(.center).lineSpacing(3).font(.callout).foregroundStyle(.secondary)
+      HStack(spacing: 12) {
+        Button("退出") { shelf.onQuit?() }
+        Button("仅查看收藏") { shelf.onAccept?(false) }
+        Button("开始记录") { shelf.onAccept?(true) }.buttonStyle(.glassProminent)
+      }.controlSize(.large).buttonStyle(.glass)
+    }.padding(20)
+  }
+}
+
+private struct TranslucentBackdrop: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSVisualEffectView {
+    let v = NSVisualEffectView()
+    v.blendingMode = .behindWindow
+    v.material = .hudWindow
+    v.state = .active
+    return v
+  }
+  func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+struct QuickSettings: View {
+  @ObservedObject var shelf: Shelf
+  let showMenu: () -> Void
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Form {
+        Section {
+          Toggle("在菜单栏显示", isOn: $shelf.showsMenuBar)
+        } footer: {
+          Text("隐藏图标不会停用快捷键。从启动台重新打开 OhMyClipboard 即可回到设置。")
+        }
+        Section {
+          Toggle("显示截图浮窗", isOn: $shelf.showScreenshotThumbnail)
+          Text("截屏后在右下角停留 5 秒，悬停时保留。").font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+          Picker("主题", selection: Binding(get: { shelf.theme }, set: { shelf.chooseTheme($0) })) {
+            ForEach(PasteTheme.allCases) { theme in Text(theme.rawValue).tag(theme) }
+          }
+          if shelf.theme == .glass { Toggle("清透玻璃", isOn: $shelf.clearGlass) }
+        }
+      }.formStyle(.grouped)
+      HStack {
+        Button("退出 OhMyClipboard") { shelf.onQuit?() }
+        Spacer()
+        if shelf.positionSaved { Button("恢复跟随鼠标") { shelf.onResetPosition?() } }
+        Button("全部菜单…", action: showMenu)
+      }.padding(.horizontal, 20).padding(.bottom, 18)
+    }.frame(width: 410, height: 364)
+  }
+}

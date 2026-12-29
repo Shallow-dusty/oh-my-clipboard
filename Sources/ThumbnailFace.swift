@@ -1,0 +1,158 @@
+import AppKit
+
+final class ThumbnailFace: NSView, NSDraggingSource {
+  weak var owner: ScreenshotShelf?
+  private var area: NSTrackingArea?
+  private var press: NSEvent?
+  private var activePromise: PNGPromise?
+  private var photo: NSRect {
+    NSRect(x: 10, y: 10, width: bounds.width - 20, height: bounds.height - 28)
+  }
+  private var closeRect: NSRect { NSRect(x: 0, y: photo.maxY - 12, width: 22, height: 22) }
+  private var countRect: NSRect {
+    NSRect(x: photo.maxX - 33, y: photo.minY + 6, width: 27, height: 20)
+  }
+  override var acceptsFirstResponder: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.button)
+    setAccessibilityLabel("截屏缩略图，打开并标注")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func accessibilityPerformPress() -> Bool {
+    owner?.preview()
+    return true
+  }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let area { removeTrackingArea(area) }
+    let a = NSTrackingArea(
+      rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
+      userInfo: nil)
+    addTrackingArea(a)
+    area = a
+  }
+  override func mouseEntered(with event: NSEvent) { owner?.hover(true) }
+  override func mouseExited(with event: NSEvent) { owner?.hover(false) }
+  private func drawFrame(_ image: NSImage, in rect: NSRect) {
+    let path = NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9)
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowBlurRadius = 4
+    shadow.shadowOffset = NSSize(width: 0, height: -1)
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+    shadow.set()
+    NSColor.white.setFill()
+    path.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    let inset = rect.insetBy(dx: 3.5, dy: 3.5)
+    NSGraphicsContext.saveGraphicsState()
+    NSBezierPath(roundedRect: inset, xRadius: 5.5, yRadius: 5.5).addClip()
+    NSColor(white: 0.94, alpha: 1).setFill()
+    inset.fill()
+    let scale = min(inset.width / image.size.width, inset.height / image.size.height)
+    let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+    image.draw(
+      in: NSRect(
+        x: inset.midX - size.width / 2, y: inset.midY - size.height / 2, width: size.width,
+        height: size.height), from: .zero, operation: .sourceOver, fraction: 1,
+      respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    NSGraphicsContext.restoreGraphicsState()
+    NSColor.black.withAlphaComponent(0.14).setStroke()
+    path.lineWidth = 0.5
+    path.stroke()
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    guard let owner, !owner.cards.isEmpty else { return }
+    for i in (0..<min(3, owner.cards.count)).reversed() {
+      let n = CGFloat(i)
+      drawFrame(
+        owner.cards[i].image, in: photo.insetBy(dx: n * 6, dy: 0).offsetBy(dx: 0, dy: n * 5))
+    }
+    guard owner.showControls else { return }
+    NSColor(white: 0.97, alpha: 0.99).setFill()
+    let circle = NSBezierPath(ovalIn: closeRect.insetBy(dx: 1, dy: 1))
+    circle.fill()
+    NSColor(white: 0, alpha: 0.18).setStroke()
+    circle.lineWidth = 0.5
+    circle.stroke()
+    let cross = NSBezierPath()
+    cross.lineWidth = 1.7
+    cross.lineCapStyle = .round
+    for sign in [-1.0, 1.0] {
+      cross.move(to: NSPoint(x: closeRect.midX - 3.5, y: closeRect.midY - 3.5 * sign))
+      cross.line(to: NSPoint(x: closeRect.midX + 3.5, y: closeRect.midY + 3.5 * sign))
+    }
+    NSColor(white: 0.18, alpha: 1).setStroke()
+    cross.stroke()
+    if owner.cards.count > 1 {
+      NSColor(white: 0.06, alpha: 0.7).setFill()
+      NSBezierPath(roundedRect: countRect, xRadius: 10, yRadius: 10).fill()
+      let str = NSAttributedString(
+        string: String(owner.cards.count),
+        attributes: [
+          .foregroundColor: NSColor.white,
+          .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+        ])
+      str.draw(
+        at: NSPoint(
+          x: countRect.midX - str.size().width / 2, y: countRect.midY - str.size().height / 2))
+    }
+  }
+  override func menu(for event: NSEvent) -> NSMenu? { owner?.makeMenu() }
+  override func mouseDown(with event: NSEvent) {
+    press = nil
+    let p = convert(event.locationInWindow, from: nil)
+    if event.modifierFlags.contains(.control) {
+      rightMouseDown(with: event)
+      return
+    }
+    if owner?.showControls == true && closeRect.contains(p) {
+      owner?.removeFront()
+      return
+    }
+    if (owner?.cards.count ?? 0) > 1 && countRect.contains(p) {
+      owner?.makeMenu().popUp(positioning: nil, at: p, in: self)
+      return
+    }
+    if photo.contains(p) {
+      press = event
+      owner?.drag(true)
+    }
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard press != nil else { return }
+    press = nil
+    if photo.contains(convert(event.locationInWindow, from: nil)) { owner?.preview() }
+    owner?.drag(false)
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let origin = press, let owner, let card = owner.cards.first, let bytes = card.clip.png
+    else { return }
+    let delta = event.locationInWindow
+    guard hypot(delta.x - origin.locationInWindow.x, delta.y - origin.locationInWindow.y) > 4 else {
+      return
+    }
+    press = nil
+    let writer = PNGPromise(bytes, when: card.clip.when)
+    activePromise = writer
+    let item = NSDraggingItem(pasteboardWriter: writer)
+    item.setDraggingFrame(photo, contents: card.image)
+    beginDraggingSession(with: [item], event: origin, source: self)
+  }
+  func draggingSession(
+    _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+  ) -> NSDragOperation { .copy }
+  func draggingSession(
+    _ session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation
+  ) {
+    activePromise = nil
+    if !operation.isEmpty { owner?.removeFront() }
+    owner?.drag(false)
+  }
+  override func swipe(with event: NSEvent) {
+    if event.deltaX < 0 { owner?.removeFront() }
+  }
+}

@@ -1,0 +1,229 @@
+import AppKit
+import SwiftUI
+
+// Coordinates are offsets in points from the visible top left, not global desktop coordinates.
+struct PanelLocation: Codable, Equatable {
+  static let key = "PanelLocation.v1"
+  let display: String
+  let left: CGFloat
+  let top: CGFloat
+
+  init(frame: NSRect, bounds: NSRect, display: String) {
+    self.display = display
+    left = frame.minX - bounds.minX
+    top = bounds.maxY - frame.maxY
+  }
+
+  static func read(from defaults: UserDefaults) -> Self? {
+    guard let data = defaults.data(forKey: key),
+      let value = try? JSONDecoder().decode(Self.self, from: data),
+      value.left.isFinite, value.top.isFinite
+    else { return nil }
+    return value
+  }
+
+  func save(to defaults: UserDefaults) {
+    if let bytes = try? JSONEncoder().encode(self) { defaults.set(bytes, forKey: Self.key) }
+  }
+
+  func frame(size: NSSize, in bounds: NSRect) -> NSRect {
+    let w = min(size.width, bounds.width)
+    let h = min(size.height, bounds.height)
+    let x = max(bounds.minX, min(bounds.minX + left, bounds.maxX - w))
+    let y = max(bounds.minY, min(bounds.maxY - top - h, bounds.maxY - h))
+    return NSRect(x: x, y: y, width: w, height: h)
+  }
+
+  @MainActor static func identifier(_ screen: NSScreen) -> String {
+    if let n = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+      let uuid = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue()
+    {
+      return CFUUIDCreateString(nil, uuid) as String
+    }
+    return screen.localizedName
+  }
+  @MainActor static func screen(for frame: NSRect) -> NSScreen? {
+    func area(_ screen: NSScreen) -> CGFloat {
+      let overlap = frame.intersection(screen.frame)
+      return overlap.isNull ? 0 : overlap.width * overlap.height
+    }
+    return NSScreen.screens.filter { area($0) > 0 }.max { area($0) < area($1) } ?? NSScreen.main
+  }
+}
+
+struct PanelGrip: NSViewRepresentable {
+  var lightInk: Bool
+  let end: (NSRect) -> Void
+  func makeNSView(context: Context) -> GripView { GripView(frame: .zero) }
+  func updateNSView(_ v: GripView, context: Context) {
+    v.lightInk = lightInk
+    v.end = end
+  }
+}
+
+final class GripView: NSView {
+  var lightInk = false { didSet { needsDisplay = true } }
+  var end: ((NSRect) -> Void)?
+  private var start: (NSPoint, NSRect)?
+  private var moving = false
+  private var hover = false
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    toolTip = "拖动面板 · 下次在这里打开"
+    setAccessibilityElement(true)
+    setAccessibilityLabel("拖动面板并记住位置")
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach { removeTrackingArea($0) }
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self,
+        userInfo: nil))
+  }
+  override func mouseEntered(with event: NSEvent) {
+    hover = true
+    needsDisplay = true
+  }
+  override func mouseExited(with event: NSEvent) {
+    hover = false
+    needsDisplay = true
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    let w: CGFloat = hover || moving ? 44 : 36
+    (lightInk ? NSColor.white : NSColor.labelColor).withAlphaComponent(
+      hover || moving ? 0.66 : 0.34
+    ).setFill()
+    NSBezierPath(
+      roundedRect: NSRect(x: bounds.midX - w / 2, y: bounds.midY - 2, width: w, height: 4),
+      xRadius: 2, yRadius: 2
+    ).fill()
+  }
+  override func mouseDown(with event: NSEvent) {
+    guard let w = window else { return }
+    start = (w.convertPoint(toScreen: event.locationInWindow), w.frame)
+    moving = false
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let w = window, let (p, frame) = start else { return }
+    let q = w.convertPoint(toScreen: event.locationInWindow)
+    let dx = q.x - p.x
+    let dy = q.y - p.y
+    guard moving || hypot(dx, dy) >= 2 else { return }
+    moving = true
+    NSCursor.closedHand.set()
+    w.setFrameOrigin(NSPoint(x: frame.minX + dx, y: frame.minY + dy))
+  }
+  override func mouseUp(with event: NSEvent) {
+    start = nil
+    if moving, let frame = window?.frame { end?(frame) }
+    moving = false
+    window?.invalidateCursorRects(for: self)
+    needsDisplay = true
+  }
+}
+
+enum ClearKind: String {
+  case history = "清空历史"
+  case favorites = "清空收藏"
+}
+struct ClearRequest {
+  let kind: ClearKind
+  let ids: Set<UUID>
+  var title: String { kind == .history ? "清空 \(ids.count) 条普通历史？" : "取消全部 \(ids.count) 条收藏？" }
+  var detail: String {
+    kind == .history
+      ? "清空所有普通记录，包括筛选外的内容。固定、收藏及系统剪贴板保持不变。"
+      : "移除所有星标、分组、别名和收藏快捷位。保留固定，内容仍在本次历史中。"
+  }
+}
+extension Shelf {
+  var clearKind: ClearKind { scope == "收藏" || groups.contains(scope) ? .favorites : .history }
+  func eligible(_ item: Clip, for kind: ClearKind) -> Bool {
+    kind == .history ? !item.kept : item.starred
+  }
+  func askClear(_ kind: ClearKind) {
+    let ids = Set(items.filter { eligible($0, for: kind) }.map(\.id))
+    guard !ids.isEmpty else { return }
+    cancelEdits()
+    pendingClear = ClearRequest(kind: kind, ids: ids)
+  }
+  func confirmClear() {
+    guard let request = pendingClear else { return }
+    switch request.kind {
+    case .history:
+      // Ordinary items live in memory only. Never rewrite the retained file for this action.
+      items.removeAll { request.ids.contains($0.id) && !$0.kept }
+      if !found.contains(where: { $0.id == selected }) { selected = found.first?.id }
+    case .favorites:
+      guard
+        change({ list in
+          for i in list.indices where request.ids.contains(list[i].id) && list[i].starred {
+            list[i].starred = false
+            list[i].alias = nil
+            list[i].folders = []
+            list[i].dialSlot = nil
+          }
+        })
+      else {
+        pendingClear = nil
+        return
+      }
+      if !base.contains(historyScope) && !groups.contains(historyScope) { historyScope = "最近" }
+    }
+    cancelEdits()
+  }
+}
+
+struct ClearButton: View {
+  @ObservedObject var shelf: Shelf
+  @State private var over = false
+  var body: some View {
+    let kind = shelf.clearKind
+    let enabled = shelf.items.contains { shelf.eligible($0, for: kind) }
+    Button {
+      shelf.askClear(kind)
+    } label: {
+      HStack(spacing: 4) {
+        Image(systemName: kind == .history ? "trash" : "star.slash")
+        Text(kind.rawValue)
+      }.font(.system(size: 12, weight: .medium)).fixedSize().padding(.horizontal, 6)
+        .frame(height: 25)
+        .foregroundStyle(over && enabled ? Color.red : Color.primary.opacity(0.78))
+        .background(
+          over && enabled ? Color.red.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7)
+        )
+        .contentShape(Rectangle())
+    }.buttonStyle(.plain).onHover { over = $0 }
+      .opacity(enabled ? 1 : 0.48).disabled(!enabled || shelf.editing)
+      .help(kind == .history ? "清空普通历史，保留固定和收藏" : "清空全部收藏和分组，保留固定")
+      .accessibilityLabel(kind.rawValue)
+  }
+}
+
+struct ClearConfirmation: View {
+  @ObservedObject var shelf: Shelf
+  let request: ClearRequest
+  var body: some View {
+    ZStack {
+      Color.black.opacity(0.17).contentShape(Rectangle()).onTapGesture { shelf.cancelEdits() }
+      VStack(alignment: .leading, spacing: 12) {
+        Text(request.title).font(.headline)
+        Text(request.detail).font(.callout).foregroundStyle(.secondary).fixedSize(
+          horizontal: false, vertical: true)
+        HStack {
+          Spacer()
+          Button("取消") { shelf.cancelEdits() }
+          Button(request.kind.rawValue, role: .destructive) { shelf.confirmClear() }
+            .buttonStyle(.borderedProminent).tint(.red)
+        }.controlSize(.large)
+      }.padding(20).frame(width: 322).background(
+        .regularMaterial, in: RoundedRectangle(cornerRadius: 18)
+      )
+      .shadow(color: .black.opacity(0.2), radius: 18, y: 4)
+    }.clipShape(RoundedRectangle(cornerRadius: 20))
+  }
+}
