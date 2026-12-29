@@ -5,7 +5,18 @@ import Carbon.HIToolbox
   // Inspect the active layout including the command layer (e.g. Dvorak–QWERTY).
   // If we cannot identify V we leave the content on the pasteboard.
   static func key(for flags: CGEventFlags) -> CGKeyCode? {
-    guard let current = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+    key(
+      for: flags, current: TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+      fallback: TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue())
+  }
+  static func key(
+    for flags: CGEventFlags, current: TISInputSource?, fallback: @autoclosure () -> TISInputSource?
+  ) -> CGKeyCode? {
+    // The physical ANSI V key can be a different command on a remapped layout.
+    lookup(current, flags) ?? lookup(fallback(), flags)
+  }
+  private static func lookup(_ source: TISInputSource?, _ flags: CGEventFlags) -> CGKeyCode? {
+    guard let current = source,
       let pointer = TISGetInputSourceProperty(current, kTISPropertyUnicodeKeyLayoutData)
     else { return nil }
     let data = Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue()

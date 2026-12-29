@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ImageIO
 
 @MainActor func verifyAudit(_ dir: URL) throws {
@@ -83,9 +84,17 @@ import ImageIO
   print(
     "Current keyboard layout supports paste:", PasteLayout.key(for: .maskCommand) != nil,
     "and Pi image shortcut:", PasteLayout.key(for: .maskControl) != nil)
+  for flags: CGEventFlags in [.maskControl, .maskCommand] {
+    let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
+    let resolved = PasteLayout.key(for: flags, current: nil, fallback: ascii)
+    precondition(resolved == PasteLayout.key(for: flags, current: ascii, fallback: nil))
+    precondition(PasteLayout.key(for: flags, current: nil, fallback: nil) == nil)
+    print("Synthetic missing layout, ASCII fallback:", resolved != nil)
+  }
   let driver = Driver(shelf: model)
-  driver.bar.isVisible = false
-  defer { NSStatusBar.system.removeStatusItem(driver.bar) }
+  driver.configureStatusItem(visible: false)
+  precondition(driver.bar == nil)
+  print("PASS hidden launch creates no menu bar item")
   driver.install(present: false)
   driver.panel.alphaValue = 0
   model.paused = false
@@ -120,6 +129,74 @@ import ImageIO
     driver.pendingInputs == 0 && model.items.count == 2 && model.items.first?.id == id
       && model.items.last?.image == true)
   print("PASS asynchronous TIFF conversion preserves capture order")
+  let raw = image.tiffRepresentation!
+  func enqueueImage() {
+    pb.clearContents()
+    precondition(pb.setData(raw, forType: .tiff))
+    poll()
+  }
+  func drain() {
+    let deadline = Date().addingTimeInterval(4)
+    while driver.pendingInputs > 0 && Date() < deadline {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    precondition(driver.pendingInputs == 0)
+  }
+  for count in [1, 4] {
+    model.items = []
+    driver.conversion.suspend()
+    for _ in 0..<count { enqueueImage() }
+    precondition(driver.pendingInputs == count)
+    let messages = (1...5).map { "copy-\($0)" }
+    for text in messages {
+      precondition(Clip(text: text, origin: "QA").put(pb))
+      poll()
+    }
+    precondition(model.items.map(\.text) == messages.reversed() && driver.pendingInputs == count)
+    driver.conversion.resume()
+    drain()
+    precondition(model.items.count == 6 && model.items.last?.image == true)
+    precondition(model.items.prefix(5).map(\.text) == messages.reversed())
+    print("PASS \(count) pending TIFF(s), all five texts immediately visible and correctly ordered")
+  }
+  driver.conversion.suspend()
+  for _ in 1...5 { enqueueImage() }
+  precondition(driver.pendingInputs == 4 && driver.last != pb.changeCount)
+  driver.conversion.resume()
+  drain()
+  poll()
+  drain()
+  precondition(driver.last == pb.changeCount && model.items.first?.image == true)
+  print("PASS unchanged fifth TIFF retries when a conversion slot opens")
+  let picture = model.items.first!
+  driver.conversion.suspend()
+  enqueueImage()
+  precondition(picture.put(pb))
+  poll()
+  precondition(seed.put(pb))
+  poll()
+  driver.conversion.resume()
+  drain()
+  precondition(model.items.first?.text == seed.text && model.items[1].id == picture.id)
+  precondition(model.items.filter(\.image).count == 1)
+  print("PASS late TIFF cannot overtake a newer duplicate PNG")
+  var loaded: NSImage?
+  Task { @MainActor in loaded = await Thumbnails.shared.image(picture, pixels: 128) }
+  let timeout = Date().addingTimeInterval(3)
+  while loaded == nil && Date() < timeout {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+  }
+  driver.close()
+  precondition(loaded != nil && Thumbnails.shared.cached(picture, pixels: 128) === loaded)
+  driver.conversion.suspend()
+  enqueueImage()
+  model.askClear(.history)
+  model.confirmClear()
+  driver.conversion.resume()
+  drain()
+  precondition(Thumbnails.shared.cached(picture, pixels: 128) == nil && model.items.isEmpty)
+  print("PASS warm thumbnail across close, clear evicts cache and cancels older TIFF")
+
   model.resetSamples()
   var pastes = 0
   model.onPaste = { _, _ in pastes += 1 }
@@ -130,6 +207,17 @@ import ImageIO
       charactersIgnoringModifiers: value, isARepeat: false, keyCode: code)!
     return driver.panel.handle?(event) == true
   }
+  for theme in [PasteTheme.ticket, .classic, .glass] {
+    model.chooseTheme(theme)
+    model.filter(Shelf.pinnedScope)
+    let pinned = model.selected!
+    precondition(key(49) && model.preview == pinned)
+    precondition(
+      key(35, .command) && model.preview == nil && model.selected == nil && model.found.isEmpty)
+    model.pin(pinned)
+    model.filter("最近")
+  }
+  print("PASS unpin in filtered preview clears stale state across three themes")
   model.chooseTheme(.ticket)
   precondition(key(49) && model.preview != nil)
   let start = model.preview

@@ -126,10 +126,13 @@ private actor ThumbnailRenderer {
     cache.countLimit = 110
     cache.totalCostLimit = 34 * 1024 * 1024
   }
+  func cached(_ clip: Clip, pixels: Int) -> NSImage? {
+    cache.object(forKey: "\(clip.id)-\(pixels)" as NSString)
+  }
   func image(_ clip: Clip, pixels: Int) async -> NSImage? {
     guard let data = clip.png else { return nil }
     let key = "\(clip.id)-\(pixels)" as NSString
-    if let image = cache.object(forKey: key) { return image }
+    if let image = cached(clip, pixels: pixels) { return image }
     let token = revision
     guard let thumbnail = await ThumbnailRenderer.shared.decode(data, pixels: pixels),
       !Task.isCancelled
@@ -155,8 +158,10 @@ struct ClipPicture<Content: View>: View {
   private var key: String { "\(clip.id)-\(pixels)" }
   var body: some View {
     ZStack {
-      if let loaded, loaded.0 == key {
-        content(loaded.1)
+      if let image = (loaded?.0 == key ? loaded?.1 : nil)
+        ?? Thumbnails.shared.cached(clip, pixels: pixels)
+      {
+        content(image)
       } else {
         Image(systemName: "photo").foregroundStyle(.secondary)
       }

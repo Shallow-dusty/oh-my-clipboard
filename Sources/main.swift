@@ -25,7 +25,8 @@ final class QuickWindow: NSPanel {
   var feedbackID = UUID()
   let conversion = DispatchQueue(label: "local.quickpaste.glass.convert", qos: .userInitiated)
   var generation = 0
-  var pendingInputs = 0
+  private(set) var pendingInputs = 0
+  private var waitingTIFF: (stamp: Int, order: UInt64, copiedAt: Date)?
   init(shelf: Shelf, instance: InstanceLock? = nil) {
     self.shelf = shelf
     self.instance = instance
@@ -83,7 +84,7 @@ final class QuickWindow: NSPanel {
     lastStatus = value
     settings.set(value, forKey: "RuntimeStatus")
     settings.set(Int(getpid()), forKey: "RuntimePID")
-    bar.button?.toolTip =
+    bar?.button?.toolTip =
       "OhMyClipboard · " + (shelf.paused ? "已暂停" : "记录中") + (shortcut == nil ? "" : " · ⌃⌘V")
       + (auto && trusted ? " · 单击粘贴" : " · 仅复制")
   }
@@ -109,7 +110,7 @@ final class QuickWindow: NSPanel {
         if AXIsProcessTrusted() {
           self.authCheck?.invalidate()
           self.publish()
-          self.bar.button?.title = "直贴已开启"
+          self.bar?.button?.title = "直贴已开启"
           self.clearFeedback()
         }
       }
@@ -174,7 +175,26 @@ final class QuickWindow: NSPanel {
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
     backing: .buffered, defer: false)
   private var settingsWindow: NSWindow?
-  let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  private(set) var bar: NSStatusItem?
+  let statusMenu = NSMenu()
+  func configureStatusItem(visible: Bool) {
+    guard visible else {
+      if let bar {
+        bar.menu = nil
+        NSStatusBar.system.removeStatusItem(bar)
+        self.bar = nil
+      }
+      return
+    }
+    guard bar == nil else { return }
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.menu = statusMenu
+    item.button?.image = NSImage(
+      systemSymbolName: !shelf.sample && shelf.paused ? "pause.circle" : "clipboard",
+      accessibilityDescription: "OhMyClipboard")
+    bar = item
+    lastStatus = ""
+  }
   @objc func toggleMenuBar() { shelf.showsMenuBar.toggle() }
 
   @objc func showSettings() {
@@ -183,8 +203,7 @@ final class QuickWindow: NSPanel {
       let settingsView = QuickSettings(
         shelf: shelf,
         showMenu: { [weak self] in
-          guard let self, let menu = self.bar.menu else { return }
-          menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+          self?.statusMenu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         })
       let window = NSWindow(contentViewController: NSHostingController(rootView: settingsView))
       window.title = "OhMyClipboard 设置"
@@ -199,12 +218,13 @@ final class QuickWindow: NSPanel {
 
   func bindVisibility() {
     shelf.showsMenuBar = settings.object(forKey: "ShowInMenuBar") as? Bool ?? true
-    bar.isVisible = shelf.showsMenuBar
+    configureStatusItem(visible: shelf.showsMenuBar)
     shelf.onSettings = { [weak self] in self?.showSettings() }
     shelf.$showsMenuBar.dropFirst().removeDuplicates().sink { [weak self] value in
       guard let self else { return }
       self.settings.set(value, forKey: "ShowInMenuBar")
-      self.bar.isVisible = value
+      self.configureStatusItem(visible: value)
+      if value { self.publish() }
     }.store(in: &subscriptions)
   }
   var clock: Timer?
@@ -221,14 +241,14 @@ final class QuickWindow: NSPanel {
     thumbnails = controller
     controller.onDisable = { [weak self] in self?.shelf.showScreenshotThumbnail = false }
     controller.onError = { [weak self] text in
-      self?.bar.button?.title = text
+      self?.bar?.button?.title = text
       self?.clearFeedback()
     }
     controller.onCopy = { [weak self] clip in
       guard let self else { return }
       let pb = NSPasteboard.general
       if !clip.put(pb) {
-        self.bar.button?.title = "复制失败"
+        self.bar?.button?.title = "复制失败"
         self.clearFeedback()
       }
       self.last = pb.changeCount
@@ -249,11 +269,8 @@ final class QuickWindow: NSPanel {
   var shortcutOptedOut = false
   func applicationDidFinishLaunching(_ note: Notification) {
     NSApp.setActivationPolicy(.accessory)
-    bar.button?.image = NSImage(
-      systemSymbolName: "clipboard", accessibilityDescription: "OhMyClipboard")
-    let m = NSMenu()
-    m.delegate = self
-    bar.menu = m
+    statusMenu.delegate = self
+    if shelf.sample { configureStatusItem(visible: true) }
     panel.level = .floating
     panel.backgroundColor = .clear
     panel.isOpaque = false
@@ -550,7 +567,7 @@ final class QuickWindow: NSPanel {
       try process.run()
       captureProcess = process
     } catch {
-      bar.button?.title = "无法截屏"
+      bar?.button?.title = "无法截屏"
       clearFeedback()
     }
   }
@@ -570,7 +587,7 @@ final class QuickWindow: NSPanel {
     if FileManager.default.fileExists(atPath: shelf.file.path) {
       NSWorkspace.shared.activateFileViewerSelecting([shelf.file])
     } else {
-      bar.button?.title = "无收藏"
+      bar?.button?.title = "无收藏"
       clearFeedback()
     }
   }
@@ -648,7 +665,7 @@ final class QuickWindow: NSPanel {
         UInt32(kVK_ANSI_V), UInt32(cmdKey | controlKey), id, GetApplicationEventTarget(), 0,
         &shortcut) != noErr
     if activationError {
-      bar.button?.title = "快捷键冲突"
+      bar?.button?.title = "快捷键冲突"
       clearFeedback()
     }
   }
@@ -660,8 +677,9 @@ final class QuickWindow: NSPanel {
     clock?.invalidate()
     clock = nil
     generation += 1
+    waitingTIFF = nil
     shelf.paused.toggle()
-    bar.button?.image = NSImage(
+    bar?.button?.image = NSImage(
       systemSymbolName: shelf.paused ? "pause.circle" : "clipboard",
       accessibilityDescription: "OhMyClipboard")
     guard !shelf.paused else {
@@ -686,16 +704,29 @@ final class QuickWindow: NSPanel {
     guard !shelf.paused else { return }
     let stamp = pb.changeCount
     guard stamp != last else { return }
+    let waiting = stamp == waitingTIFF?.stamp ? waitingTIFF : nil
+    if waiting != nil && pendingInputs >= 4 { return }
+    waitingTIFF = nil
+    let previous = last
     last = stamp
     guard let input = Clip.input(pb, from: origin, bundle: bundle), pb.changeCount == stamp else {
       return
     }
     let external = pid != nil && pid != getpid() && !bundle.isEmpty
-    if case .ready(let entry) = input, pendingInputs == 0 {
+    if case .ready(let entry) = input {
       accept(entry, external: external)
       return
     }
-    guard pendingInputs < 4 else { return }
+    // Only TIFFs occupy conversion slots. Retry the current pasteboard change
+    // on a later poll if the queue is full and the contents are unchanged.
+    let order = waiting?.order ?? shelf.reserveArrival()
+    let copiedAt = waiting?.copiedAt ?? Date()
+    guard order > shelf.clearedThrough else { return }
+    guard pendingInputs < 4 else {
+      waitingTIFF = (stamp, order, copiedAt)
+      last = previous
+      return
+    }
     pendingInputs += 1
     let token = generation
     conversion.async { [weak self] in
@@ -703,12 +734,13 @@ final class QuickWindow: NSPanel {
       DispatchQueue.main.async {
         guard let self else { return }
         self.pendingInputs -= 1
-        guard token == self.generation, !self.shelf.paused, let converted else { return }
-        self.accept(converted, external: external)
+        guard token == self.generation, !self.shelf.paused, var converted else { return }
+        converted.when = copiedAt
+        self.accept(converted, external: external, arrival: order)
       }
     }
   }
-  private func accept(_ clip: Clip, external: Bool) {
+  private func accept(_ clip: Clip, external: Bool, arrival: UInt64? = nil) {
     var entry = clip
     let shot = entry.png.map(ScreenShot.isCapture) ?? false
     guard shot || external else { return }
@@ -716,8 +748,8 @@ final class QuickWindow: NSPanel {
       entry.origin = "截屏"
       entry.bundleID = "com.apple.screencaptureui"
     }
-    shelf.record(entry)
-    if shot && shelf.showScreenshotThumbnail, let current = shelf.items.first {
+    guard let current = shelf.record(entry, arrival: arrival) else { return }
+    if shot && shelf.showScreenshotThumbnail {
       thumbnails?.show(current)
     }
   }
@@ -805,6 +837,7 @@ final class QuickWindow: NSPanel {
     }
   }
   @objc func open() {
+    detail.orderOut(nil)
     if panel.isVisible { close() }
     destination = shelf.sample ? nil : NSWorkspace.shared.frontmostApplication
     if destination?.processIdentifier == getpid() { destination = nil }
@@ -852,16 +885,16 @@ final class QuickWindow: NSPanel {
       watch = nil
     }
     shelf.cancelEdits()
-    Thumbnails.shared.purge()
     detail.orderOut(nil)
     if detail.parent != nil { panel.removeChildWindow(detail) }
+    detail.contentView = nil
     panel.orderOut(nil)
   }
   func clearFeedback() {
     let token = UUID()
     feedbackID = token
     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-      if self?.feedbackID == token { self?.bar.button?.title = "" }
+      if self?.feedbackID == token { self?.bar?.button?.title = "" }
     }
   }
   func paste(_ c: Clip, only: Bool, board: NSPasteboard? = nil) {
@@ -881,20 +914,20 @@ final class QuickWindow: NSPanel {
     close()
     let pb = board ?? NSPasteboard.general
     guard c.put(pb) else {
-      bar.button?.title = "复制失败"
+      bar?.button?.title = "复制失败"
       clearFeedback()
       return
     }
     last = pb.changeCount
     let expected = last
-    bar.button?.title = "已复制"
+    bar?.button?.title = "已复制"
     clearFeedback()
     let token = feedbackID
     guard target != nil, !only else { return }
     let canPaste = target?.bundleIdentifier.map { allowsTarget($0) } ?? false
-    if auto && !canPaste { bar.button?.title = "已复制 · 未授权此应用" }
+    if auto && !canPaste { bar?.button?.title = "已复制 · 未授权此应用" }
     if auto && target?.bundleIdentifier == "com.mitchellh.ghostty" && c.image && !piImage {
-      bar.button?.title = "已复制 · 手动 ⌃V"
+      bar?.button?.title = "已复制 · 手动 ⌃V"
     }
     guard auto, canPaste, let app = target, app.processIdentifier != getpid()
     else { return }
@@ -908,19 +941,43 @@ final class QuickWindow: NSPanel {
       guard let self, self.auto, !self.panel.isVisible, !app.isTerminated,
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
         pb.changeCount == expected, let now = self.focusedWindow(app), CFEqual(now, expectedWindow),
-        !piImage || (self.pi && self.isPi(now)),
-        let code = PasteLayout.key(for: flags), let source = CGEventSource(stateID: .privateState),
+        !piImage || (self.pi && self.isPi(now))
+      else { return }
+      guard let code = PasteLayout.key(for: flags),
+        let source = CGEventSource(stateID: .privateState),
         let down = CGEvent(
           keyboardEventSource: source, virtualKey: code, keyDown: true),
         let up = CGEvent(
           keyboardEventSource: source, virtualKey: code, keyDown: false)
-      else { return }
+      else {
+        self.manualPasteHint(flags)
+        return
+      }
 
       down.flags = flags
       up.flags = flags
       down.postToPid(app.processIdentifier)
       up.postToPid(app.processIdentifier)
-      if self.feedbackID == token { self.bar.button?.title = "" }
+      if self.feedbackID == token { self.bar?.button?.title = "" }
+    }
+  }
+  func manualPasteHint(_ flags: CGEventFlags) {
+    let shortcut = flags.contains(.maskControl) ? "⌃V" : "⌘V"
+    let view = NSHostingView(
+      rootView: Text("已复制，请手动按 \(shortcut) 粘贴")
+        .font(.callout).padding(.horizontal, 16).padding(.vertical, 10).background(
+          .regularMaterial, in: Capsule()))
+    let size = view.fittingSize
+    detail.contentView = view
+    detail.setFrame(
+      NSRect(
+        x: panel.frame.midX - size.width / 2, y: panel.frame.midY - size.height / 2,
+        width: size.width, height: size.height), display: true)
+    detail.orderFront(nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak view] in
+      guard let self, let view, self.detail.contentView === view else { return }
+      self.detail.orderOut(nil)
+      self.detail.contentView = nil
     }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -133,6 +133,7 @@ enum ClearKind: String {
 struct ClearRequest {
   let kind: ClearKind
   let ids: Set<UUID>
+  let through: UInt64
   var title: String { kind == .history ? "清空 \(ids.count) 条普通历史？" : "取消全部 \(ids.count) 条收藏？" }
   var detail: String {
     kind == .history
@@ -149,16 +150,17 @@ extension Shelf {
     let ids = Set(items.filter { eligible($0, for: kind) }.map(\.id))
     guard !ids.isEmpty else { return }
     cancelEdits()
-    pendingClear = ClearRequest(kind: kind, ids: ids)
+    pendingClear = ClearRequest(kind: kind, ids: ids, through: sequence)
   }
   func confirmClear() {
     guard let request = pendingClear else { return }
     switch request.kind {
     case .history:
       // Ordinary items live in memory only. Never rewrite the retained file for this action.
+      clearPendingArrivals(through: request.through)
       Thumbnails.shared.purge()
       items.removeAll { request.ids.contains($0.id) && !$0.kept }
-      if !found.contains(where: { $0.id == selected }) { selected = found.first?.id }
+      reconcileSelection()
     case .favorites:
       guard
         change({ list in

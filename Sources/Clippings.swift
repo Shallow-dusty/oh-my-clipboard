@@ -243,17 +243,52 @@ struct Clip: Codable, Identifiable, Sendable {
     }
     items = records
   }
-  func record(_ entry: Clip) {
+  // Only the relative order of events in this process matters. The stored array
+  // already has the right order after a restart, even if the system clock changed.
+  private(set) var sequence: UInt64 = 0
+  private var arrivals: [UUID: UInt64] = [:]
+  private(set) var clearedThrough: UInt64 = 0
+  func reserveArrival() -> UInt64 {
+    sequence += 1
+    return sequence
+  }
+  func clearPendingArrivals(through boundary: UInt64) { clearedThrough = boundary }
+
+  @discardableResult func record(_ entry: Clip, arrival: UInt64? = nil) -> Clip? {
+    let order = arrival ?? reserveArrival()
+    guard order > clearedThrough else { return nil }
     var copy = entry
     var next = items
     if let i = next.firstIndex(where: { $0.matches(entry) }) {
+      // A duplicate copied after this TIFF started must keep its newer position and source.
+      guard (arrivals[next[i].id] ?? 0) < order else { return nil }
       copy = next.remove(at: i)
       copy.when = entry.when
       copy.origin = entry.origin
       copy.bundleID = entry.bundleID
     }
-    next.insert(copy, at: 0)
-    items = bounded(next)
+    let index =
+      arrival == nil ? 0 : (next.firstIndex { (arrivals[$0.id] ?? 0) < order } ?? next.count)
+    next.insert(copy, at: index)
+    arrivals[copy.id] = order
+    let limited = bounded(next)
+    if limited.count < next.count {
+      let retained = Set(limited.map(\.id))
+      arrivals = arrivals.filter { retained.contains($0.key) }
+      if next.contains(where: { $0.image && !retained.contains($0.id) }) {
+        Thumbnails.shared.purge()
+      }
+    }
+    items = limited
+    if let preview, !found.contains(where: { $0.id == preview }) { self.preview = nil }
+    return arrivals[copy.id] == order ? copy : nil
+  }
+  func reconcileSelection() {
+    let visible = found
+    if let preview, !visible.contains(where: { $0.id == preview }) { self.preview = nil }
+    if !visible.contains(where: { $0.id == selected }) { selected = visible.first?.id }
+    let ids = Set(items.map(\.id))
+    arrivals = arrivals.filter { ids.contains($0.key) }
   }
   private func bounded(_ list: [Clip]) -> [Clip] {
     var used = 0
@@ -285,10 +320,11 @@ struct Clip: Codable, Identifiable, Sendable {
         self?.message = "保存失败，修改仅在内存中。请检查存储空间和权限。"
       }
     }
-    if next.count < items.count { Thumbnails.shared.purge() }
-    items = bounded(next)
+    let limited = bounded(next)
+    if limited.count < items.count { Thumbnails.shared.purge() }
+    items = limited
     if !(base + groups).contains(scope) { scope = board ? "收藏" : "最近" }
-    if !found.contains(where: { $0.id == selected }) { selected = found.first?.id }
+    reconcileSelection()
     message = ""
     return true
   }
@@ -409,6 +445,7 @@ extension Shelf {
     if let item = pages.dropFirst(p * 9).compactMap({ $0 }).first { selected = item.id }
   }
   func filter(_ new: String) {
+    if scope != new { preview = nil }
     scope = new
     selected = usesSlots ? dial.compactMap { $0 }.first?.id : found.first?.id
   }

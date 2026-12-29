@@ -344,8 +344,8 @@ struct TicketPanelView: View {
       ) {
         if c.image {
           ClipPicture(clip: c, pixels: 780) { i in
-            Image(nsImage: i).resizable().scaledToFit().frame(width: 325, height: 206).padding(7)
-          }
+            Image(nsImage: i).resizable().scaledToFit()
+          }.frame(width: 325, height: 206).padding(7)
         }
       }
       .matchedGeometryEffect(id: c.id, in: paper)
@@ -382,8 +382,8 @@ struct TicketPanelView: View {
     ) {
       if c.image {
         ClipPicture(clip: c, pixels: 780) { thumb in
-          Image(nsImage: thumb).resizable().scaledToFit().frame(width: 335, height: 211).padding(6)
-        }
+          Image(nsImage: thumb).resizable().scaledToFit()
+        }.frame(width: 335, height: 211).padding(6)
       }
     }
   }
