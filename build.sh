@@ -21,8 +21,8 @@ cat >"$app/Contents/Info.plist" <<'XML'
 <key>CFBundleDisplayName</key><string>OhMyClipboard</string>
 <key>CFBundleIdentifier</key><string>local.quickpaste.glass</string>
 <key>CFBundleExecutable</key><string>OhMyClipboard</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>0.4.7</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
@@ -31,7 +31,7 @@ XML
 plutil -lint "$app/Contents/Info.plist"
 scripts/sign-app.sh "$app" local.quickpaste.glass
 codesign -dv --verbose=4 "$app" 2>&1 | grep -q 'flags=.*(runtime)'
-if LC_ALL=C grep -aqE -- '--self-test|--start-trial|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then
-  echo "Unexpected test entry point in release binary" >&2
+if LC_ALL=C grep -aqE -- '--self-test|--start-trial|/usr/sbin/screencapture|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then
+  echo "Unexpected test or capture entry point in release binary" >&2
   exit 1
 fi

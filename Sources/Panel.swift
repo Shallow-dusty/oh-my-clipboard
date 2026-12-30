@@ -12,7 +12,7 @@ struct PanelView: View {
   @State private var pending: Task<Void, Never>?
 
   var body: some View {
-    Surface(clear: shelf.clearGlass) {
+    Surface(clear: shelf.clearGlass, theme: shelf.welcome ? .glass : shelf.theme) {
       if shelf.welcome {
         Welcome(shelf: shelf)
       } else {
@@ -25,7 +25,11 @@ struct PanelView: View {
           } else if shelf.reel {
             film.transition(.opacity)
           } else if shelf.board {
-            board.transition(.opacity)
+            if shelf.boardLayout == .wheel {
+              DialBoardView(shelf: shelf) { c in actions(c) }
+            } else {
+              board.transition(.opacity)
+            }
           } else {
             list.transition(.opacity)
           }
@@ -48,7 +52,8 @@ struct PanelView: View {
       shelf.preview = nil
       focus = .search
     }
-    .onChange(of: shelf.clearGlass) { _, _ in shelf.preview = nil }
+    .onChange(of: shelf.clearGlass) { _, _ in refreshPreview() }
+    .onChange(of: shelf.theme) { _, _ in refreshPreview() }
     .onChange(of: shelf.scope) { _, _ in shelf.preview = nil }
     .onChange(of: shelf.editing) { _, active in
       shelf.preview = nil
@@ -59,12 +64,18 @@ struct PanelView: View {
     }
     .onChange(of: shelf.preview) { _, id in shelf.onReveal?(shelf.items.first { $0.id == id }) }
   }
+  private func refreshPreview() {
+    guard let id = shelf.preview, let clip = shelf.items.first(where: { $0.id == id }) else {
+      return
+    }
+    shelf.onReveal?(clip)
+  }
   var header: some View {
     HStack(spacing: 12) {
       HStack(spacing: 9) {
         Image(systemName: "magnifyingglass")
           .font(.system(size: 17, weight: .medium))
-          .foregroundStyle(shelf.query.isEmpty ? Color.secondary : Color.accentColor)
+          .foregroundStyle(shelf.query.isEmpty ? Color.secondary : shelf.theme.accent)
         TextField(shelf.board ? "搜索收藏" : "搜索剪贴板", text: $shelf.query)
           .textFieldStyle(.plain).font(.system(size: 16)).focused($focus, equals: .search)
           .disabled(shelf.editing).onSubmit { shelf.choose() }
@@ -84,10 +95,11 @@ struct PanelView: View {
       .padding(.leading, 13).padding(.trailing, 7).frame(height: 35)
       .background { GlassTrack() }
       .overlay(
-        Capsule().strokeBorder(
-          Color.accentColor.opacity(focus == .search && !shelf.query.isEmpty ? 0.64 : 0),
-          lineWidth: 1.2
-        ).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: shelf.theme.controlRadius + 3, style: .continuous)
+          .strokeBorder(
+            shelf.theme.accent.opacity(focus == .search && !shelf.query.isEmpty ? 0.64 : 0),
+            lineWidth: 1.2
+          ).allowsHitTesting(false)
       )
       .animation(motion, value: shelf.query.isEmpty)
       GlassSwitcher(shelf: shelf)
@@ -127,9 +139,11 @@ struct PanelView: View {
         .secondary)
       Spacer()
       if shelf.board {
+        BoardLayoutControl(shelf: shelf)
         let n = shelf.page(in: shelf.dial)
         let count = (shelf.dial.count + 8) / 9
         if count > 1 {
+          Divider().frame(height: 14)
           Button {
             shelf.turnPage(-1)
           } label: {
@@ -204,7 +218,10 @@ struct PanelView: View {
   }
   @ViewBuilder func actions(_ c: Clip) -> some View {
     Button("只复制") { shelf.onPaste?(c, true) }
-    Button("快速查看") { shelf.preview = c.id }
+    Button("快速查看") {
+      shelf.selected = c.id
+      shelf.preview = c.id
+    }
     Divider()
     Button(c.pinned ? "取消置顶" : "置顶") { shelf.edit(c.id) { $0.pinned.toggle() } }
     Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
@@ -214,7 +231,9 @@ struct PanelView: View {
     }
     Menu("收藏分组") {
       ForEach(shelf.groups, id: \.self) { g in
-        Button((c.folders.contains(g) ? "✓  " : "") + g) { shelf.toggleFolder(c.id, g) }
+        Button((c.folders.contains(g) ? "✓  " : "") + Shelf.scopeTitle(g)) {
+          shelf.toggleFolder(c.id, g)
+        }
       }
       Button("新建分组…") {
         shelf.folder = ""
@@ -262,7 +281,7 @@ struct PanelView: View {
   }
   func hotkey(_ n: Int) -> some View {
     Text(n < 9 ? "⌘\(n+1)" : "").id(n).font(.system(size: 11, weight: .medium)).monospacedDigit()
-      .foregroundStyle(.secondary)
+      .foregroundStyle(shelf.theme == .darkroom ? shelf.theme.accent : Color.secondary)
   }
   func tools(_ c: Clip, compact: Bool = false, shortcut: Int? = nil) -> some View {
     ItemActions(shelf: shelf, clip: c, compact: compact, shortcut: shortcut) { actions(c) }
@@ -278,16 +297,25 @@ struct PanelView: View {
                 HStack(spacing: 10) {
                   Mark(c: c)
                   VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).lineLimit(1).truncationMode(c.isLink ? .middle : .tail)
+                    Text(c.title).foregroundStyle(
+                      shelf.theme == .darkroom && active ? shelf.theme.accent : Color.primary
+                    ).lineLimit(1).truncationMode(c.isLink ? .middle : .tail)
                       .font(
                         .system(
                           size: 13.5, weight: .medium, design: c.code ? .monospaced : .default))
-                    Text(c.hint).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(c.hint).font(
+                      .system(
+                        size: shelf.theme == .darkroom ? 11 : 11.5,
+                        design: shelf.theme.secondaryDesign)
+                    )
+                    .foregroundStyle(
+                      shelf.theme == .ticket ? Color(rgb: 0x625344) : Color.secondary
+                    ).lineLimit(1)
                   }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.leading, 11).padding(.trailing, 4).frame(height: 49)
               }
               tools(c, shortcut: i < 9 ? i + 1 : nil).padding(.trailing, 6)
-            }.background { GlassTile(selected: active, radius: 13, row: true) }
+            }.background { RecordTile(clip: c, selected: active, radius: 13, row: true) }
               .revealActionsOnHover()
               .id(c.id)
           }
@@ -315,6 +343,9 @@ struct PanelView: View {
         }.scrollTargetLayout().frame(height: FilmLayout.stripHeight)
       }
       .scrollIndicators(.never)
+      .background {
+        if shelf.theme == .darkroom { FilmPerforations().padding(.horizontal, 10) }
+      }
       .contentMargins(.horizontal, FilmLayout.inset, for: .scrollContent)
       .scrollTargetBehavior(.viewAligned)
       .frame(minHeight: 0, maxHeight: .infinity)
@@ -363,7 +394,7 @@ struct PanelView: View {
               tools(c, compact: true)
             }.padding(.leading, 6).padding(.trailing, 2).frame(height: 28)
           }.padding(5).frame(maxWidth: .infinity).frame(height: 98)
-            .background { GlassTile(selected: shelf.selected == c.id, radius: 15) }
+            .background { RecordTile(clip: c, selected: shelf.selected == c.id, radius: 15) }
             .revealActionsOnHover()
             .id("slot-\(start+i)-\(c.id)")
         } else {
@@ -416,17 +447,11 @@ struct PanelView: View {
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().modifier(MenuGleam())
           .accessibilityLabel("更多操作")
       }
-      if !shelf.sample {
-        Button {
-          shelf.onCapture?()
-        } label: {
-          Image(systemName: "camera.viewfinder").font(.system(size: 15, weight: .medium)).frame(
-            width: 31, height: 29)
-        }.buttonStyle(GlassTool()).help("区域截屏").accessibilityLabel("区域截屏")
-      }
       Menu {
         ThemeMenu(shelf: shelf)
-        Button(shelf.clearGlass ? "使用标准玻璃" : "使用清透玻璃") { shelf.clearGlass.toggle() }
+        if shelf.theme == .glass {
+          Button(shelf.clearGlass ? "使用标准玻璃" : "使用清透玻璃") { shelf.clearGlass.toggle() }
+        }
         if shelf.sample {
           Button("还原示例") { shelf.resetSamples() }
           Button("开始使用…") { shelf.onLive?() }

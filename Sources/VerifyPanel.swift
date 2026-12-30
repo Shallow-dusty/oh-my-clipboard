@@ -61,18 +61,16 @@ import SwiftUI
   precondition(
     moves == 1 && panel.frame == expected && saved.frame(size: before.size, in: screen) == expected)
   let smaller = NSRect(x: 0, y: 40, width: 940, height: 620)
-  for theme in PasteTheme.allCases {
-    for style in ClipStyle.allCases {
-      let size = theme.size(style)
-      let frame = saved.frame(size: size, in: screen)
-      precondition(frame.maxY == expected.maxY && frame.minX == expected.minX)
-      precondition(smaller.contains(saved.frame(size: size, in: smaller)))
-    }
+  for style in ClipStyle.allCases {
+    let size = style.size
+    let frame = saved.frame(size: size, in: screen)
+    precondition(frame.maxY == expected.maxY && frame.minX == expected.minX)
+    precondition(smaller.contains(saved.frame(size: size, in: smaller)))
   }
   defaults.removeObject(forKey: PanelLocation.key)
   precondition(PanelLocation.read(from: defaults) == nil)
   print(
-    "PASS panel drag, restore from defaults, click without drag, four theme sizes, external display fallback, reset"
+    "PASS panel drag, restore from defaults, click without drag, three shared view sizes, external display fallback, reset"
   )
 
   let store = out.appendingPathComponent("test-store-" + UUID().uuidString, isDirectory: true)

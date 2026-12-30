@@ -152,7 +152,7 @@ final class QuickWindow: NSPanel {
     let frame = panel.frame
     let bounds = panel.screen?.visibleFrame ?? screenBounds
     let target: NSRect
-    if shelf.theme == .glass && shelf.reel, let png = c.png,
+    if shelf.reel, let png = c.png,
       let src = Media.source(png, type: .png), let size = Media.dimensions(src)
     {
       target = FilmLayout.preview(image: size, panel: frame, screen: bounds)
@@ -165,7 +165,8 @@ final class QuickWindow: NSPanel {
       let y = max(bounds.minY + 6, min(frame.midY - height / 2, bounds.maxY - height - 6))
       target = NSRect(x: x, y: y, width: width, height: height)
     }
-    let view = NSHostingView(rootView: DetailView(item: c, clear: shelf.clearGlass))
+    let view = NSHostingView(
+      rootView: DetailView(item: c, clear: shelf.clearGlass, theme: shelf.theme))
     view.sizingOptions = []
     detail.contentView = view
     detail.setFrame(target, display: true)
@@ -234,7 +235,6 @@ final class QuickWindow: NSPanel {
   var last = 0
   var destination: NSRunningApplication?
   var originalWindow: AXUIElement?
-  var captureProcess: Process?
   private var thumbnails: ScreenshotShelf?
   @objc func toggleThumbnails() { shelf.showScreenshotThumbnail.toggle() }
   private func configureThumbnails() {
@@ -312,7 +312,16 @@ final class QuickWindow: NSPanel {
     if !shelf.sample {
       bindVisibility()
       configureThumbnails()
-      shelf.theme = PasteTheme(rawValue: settings.string(forKey: "Theme") ?? "") ?? .glass
+      let savedTheme = settings.string(forKey: "Theme")
+      shelf.theme = PasteTheme.restored(savedTheme)
+      shelf.boardLayout = BoardLayout.restored(
+        settings.string(forKey: "BoardLayout"), legacyTheme: savedTheme)
+      if savedTheme == "转盘" && settings.string(forKey: "BoardLayout") == nil {
+        settings.set(shelf.boardLayout.rawValue, forKey: "BoardLayout")
+      }
+      if savedTheme != nil && savedTheme != shelf.theme.rawValue {
+        settings.set(shelf.theme.rawValue, forKey: "Theme")
+      }
       shelf.clearGlass = settings.bool(forKey: "Clear")
       pi = settings.bool(forKey: "Pi")
       auto = settings.bool(forKey: "Direct")
@@ -342,11 +351,6 @@ final class QuickWindow: NSPanel {
       self.open()
     }
     shelf.onReveal = { [weak self] item in self?.revealPreview(item) }
-    shelf.onCapture = { [weak self] in
-      guard let self, !self.shelf.sample else { return }
-      self.capture()
-    }
-    shelf.onClose = { [weak self] in self?.close() }
     shelf.onPaste = { [weak self] c, b in self?.paste(c, only: b) }
     shelf.onToggle = { [weak self] in
       guard let self, !self.shelf.sample else { return }
@@ -386,7 +390,6 @@ final class QuickWindow: NSPanel {
         || (flags.isEmpty && e.keyCode == 49
           && (self.shelf.query.isEmpty || self.shelf.preview != nil))
       {
-        guard self.shelf.supportsPreview else { return false }
         self.shelf.preview = self.shelf.preview == nil ? self.shelf.selected : nil
         return true
       }
@@ -420,7 +423,7 @@ final class QuickWindow: NSPanel {
         }
       }
       if self.shelf.board {
-        if self.shelf.usesSlots && (e.keyCode == 116 || e.keyCode == 121) {
+        if e.keyCode == 116 || e.keyCode == 121 {
           self.shelf.turnPage(e.keyCode == 116 ? -1 : 1)
           return true
         }
@@ -444,15 +447,13 @@ final class QuickWindow: NSPanel {
     layout = shelf.$style.dropFirst().sink { [weak self] v in
       if let self, self.panel.isVisible { self.place(v, animate: true) }
     }
-    shelf.$theme.dropFirst().sink { [weak self] theme in
-      guard let self else { return }
-      if !self.shelf.sample { self.settings.set(theme.rawValue, forKey: "Theme") }
-      self.revealPreview(nil)
-      DispatchQueue.main.async { [weak self] in
-        guard let self, self.panel.isVisible else { return }
-        self.place(self.shelf.style, animate: true)
-        self.shelf.showID += 1
-      }
+    shelf.$theme.dropFirst().removeDuplicates().sink { [weak self] theme in
+      guard let self, !self.shelf.sample else { return }
+      self.settings.set(theme.rawValue, forKey: "Theme")
+    }.store(in: &subscriptions)
+    shelf.$boardLayout.dropFirst().removeDuplicates().sink { [weak self] layout in
+      guard let self, !self.shelf.sample else { return }
+      self.settings.set(layout.rawValue, forKey: "BoardLayout")
     }.store(in: &subscriptions)
     shelf.$clearGlass.dropFirst().sink { [weak self] clear in
       guard let self, !self.shelf.sample else { return }
@@ -519,6 +520,7 @@ final class QuickWindow: NSPanel {
       let row = submenu.addItem(
         withTitle: t.rawValue, action: #selector(themeItem(_:)), keyEquivalent: "")
       row.target = self
+      row.image = NSImage(systemSymbolName: t.symbol, accessibilityDescription: nil)
       row.representedObject = t.rawValue
       row.state = shelf.theme == t ? .on : .off
     }
@@ -534,7 +536,6 @@ final class QuickWindow: NSPanel {
     item(shelf.paused ? "开始记录" : "暂停记录", #selector(toggle))
     if activationError { item("快捷键被占用 · 重试", #selector(register)) }
     menu.addItem(.separator())
-    item("区域截屏到剪贴板…", #selector(capture))
     item("显示截图浮窗", #selector(toggleThumbnails), shelf.showScreenshotThumbnail)
     item("速取列表", #selector(list), shelf.style == .list)
     item("胶片视图", #selector(reel), shelf.reel)
@@ -551,26 +552,6 @@ final class QuickWindow: NSPanel {
     menu.addItem(.separator())
     if settings.bool(forKey: "Trial") { item("结束试用并退出", #selector(endTrial)) }
     item("退出 OhMyClipboard", #selector(quit))
-  }
-  @objc func capture() {
-    guard captureProcess == nil else { return }
-    close()
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    process.arguments = ["-i", "-c", "-x"]
-    process.terminationHandler = { [weak self] _ in
-      Task { @MainActor [weak self] in
-        self?.captureProcess = nil
-        self?.poll()
-      }
-    }
-    do {
-      try process.run()
-      captureProcess = process
-    } catch {
-      bar?.button?.title = "无法截屏"
-      clearFeedback()
-    }
   }
   func focusedWindow(_ app: NSRunningApplication?) -> AXUIElement? {
     guard auto, let app, app.processIdentifier != getpid(), let id = app.bundleIdentifier,
@@ -783,7 +764,7 @@ final class QuickWindow: NSPanel {
     place(shelf.style)
   }
   func place(_ style: ClipStyle, animate: Bool = false) {
-    let size = shelf.welcome ? NSSize(width: 414, height: 258) : shelf.theme.size(style)
+    let size = shelf.welcome ? NSSize(width: 414, height: 258) : style.size
     let frame: NSRect
     if let saved = savedLocation, !shelf.welcome {
       if let screen = NSScreen.screens.first(where: {
@@ -823,10 +804,10 @@ final class QuickWindow: NSPanel {
       centered
       ? NSPoint(
         x: bounds.midX,
-        y: bounds.midY + (shelf.welcome ? 129 : shelf.theme.size(shelf.style).height / 2))
+        y: bounds.midY + (shelf.welcome ? 129 : shelf.style.size.height / 2))
       : NSPoint(x: point.x, y: point.y - 8)
-    if !centered && anchor.y - shelf.theme.size(shelf.style).height < bounds.minY {
-      anchor.y = point.y + 8 + shelf.theme.size(shelf.style).height
+    if !centered && anchor.y - shelf.style.size.height < bounds.minY {
+      anchor.y = point.y + 8 + shelf.style.size.height
     }
   }
   func flip() {
@@ -846,7 +827,6 @@ final class QuickWindow: NSPanel {
     targetWasPi =
       pi && destination?.bundleIdentifier == "com.mitchellh.ghostty" && isPi(originalWindow)
     shelf.directTarget = auto && originalWindow != nil
-    shelf.navigating = false
     publish()
     poll()
     shelf.query = ""
@@ -854,7 +834,7 @@ final class QuickWindow: NSPanel {
     shelf.scope = shelf.board ? "收藏" : "最近"
     setAnchor()
     shelf.selected =
-      shelf.usesSlots ? shelf.dial.compactMap { $0 }.first?.id : shelf.found.first?.id
+      shelf.board ? shelf.dial.compactMap { $0 }.first?.id : shelf.found.first?.id
     if shelf.unsaved {
       shelf.message = "收藏未保存，请检查磁盘空间和权限。"
     } else if !shelf.failed {
@@ -992,10 +972,6 @@ final class QuickWindow: NSPanel {
   }
   func applicationWillTerminate(_ note: Notification) {
     generation += 1
-    if let process = captureProcess, process.isRunning {
-      process.terminationHandler = nil
-      process.terminate()
-    }
     shelf.writer.flush()
     thumbnails?.dismiss(animated: false)
     authCheck?.invalidate()

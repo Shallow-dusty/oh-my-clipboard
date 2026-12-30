@@ -9,7 +9,7 @@ else
   codesign --verify --strict --deep "$app"
   codesign -dv --verbose=4 "$app" 2>&1 | grep -q 'flags=.*(runtime)'
   for photo in Resources/Samples/*.jpg; do cmp "$photo" "$app/Contents/$photo"; done
-  if LC_ALL=C grep -aqE -- '--self-test|--start-trial|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then exit 1; fi
+  if LC_ALL=C grep -aqE -- '--self-test|--start-trial|/usr/sbin/screencapture|PASS sample isolation' "$app/Contents/MacOS/OhMyClipboard"; then exit 1; fi
 fi
 flags=(-whole-module-optimization -Onone -swift-version 6 -warnings-as-errors -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache")
 swiftc "${flags[@]}" -DSELF_TEST Sources/*.swift Sources/Themes/*.swift -o build/SourceChecks

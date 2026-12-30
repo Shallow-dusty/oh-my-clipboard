@@ -46,6 +46,7 @@ struct ItemActions<Items: View>: View {
   let clip: Clip
   var compact = false
   var shortcut: Int? = nil
+  @Environment(\.clipboardTheme) private var theme
   @Environment(\.itemActionsVisible) private var revealed
   @Environment(\.accessibilityReduceMotion) private var reduced
   @ViewBuilder var menu: () -> Items
@@ -63,7 +64,7 @@ struct ItemActions<Items: View>: View {
         .font(.system(size: compact ? 11.5 : 13, weight: .medium))
         .rotationEffect(.degrees(favorite ? 0 : 30))
         .foregroundStyle(
-          on ? (favorite ? Color.accentColor : Color.orange) : Color.primary.opacity(0.60)
+          on ? (favorite ? theme.bookmark : theme.pin) : Color.primary.opacity(0.60)
         )
         .frame(width: side, height: side)
         .contentShape(Rectangle())
@@ -91,8 +92,11 @@ struct ItemActions<Items: View>: View {
         .accessibilityHidden(!revealed)
         .overlay {
           if !revealed, let shortcut {
-            Text("⌘\(shortcut)").font(.system(size: 11, weight: .medium)).monospacedDigit()
-              .foregroundStyle(.secondary).allowsHitTesting(false)
+            Text("⌘\(shortcut)").font(
+              .system(size: 11, weight: .medium, design: theme.secondaryDesign)
+            ).monospacedDigit()
+              .foregroundStyle(theme == .darkroom ? theme.accent : Color.secondary)
+              .allowsHitTesting(false)
           }
         }
     }

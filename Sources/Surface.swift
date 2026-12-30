@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Surface<Content: View>: View {
   let clear: Bool
+  let theme: PasteTheme
   @ViewBuilder var content: () -> Content
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.accessibilityReduceTransparency) private var solid
@@ -12,10 +13,18 @@ struct Surface<Content: View>: View {
   var body: some View {
     let opaque = solid || contrast == .increased
     let dark = clear && !opaque || scheme == .dark
+    let appearance =
+      theme == .glass
+      ? (clear && !opaque ? ColorScheme.dark : scheme) : (theme == .darkroom ? .dark : .light)
     content().frame(maxWidth: .infinity, maxHeight: .infinity)
-      .shadow(color: clear && !opaque ? .black.opacity(0.25) : .clear, radius: 1, y: 0.5)
+      .shadow(
+        color: theme == .glass && clear && !opaque ? .black.opacity(0.25) : .clear, radius: 1,
+        y: 0.5
+      )
       .background {
-        if opaque {
+        if theme != .glass {
+          PanelMaterial(theme: theme, opaque: opaque)
+        } else if opaque {
           outline.fill(Color(nsColor: .windowBackgroundColor))
         } else if clear {
           outline.fill(
@@ -32,7 +41,9 @@ struct Surface<Content: View>: View {
         }
       }
       .overlay {
-        if opaque {
+        if theme != .glass {
+          MaterialRim(theme: theme, highContrast: contrast == .increased)
+        } else if opaque {
           outline.strokeBorder(.primary.opacity(0.40), lineWidth: 1).allowsHitTesting(false)
         } else {
           ZStack {
@@ -51,7 +62,9 @@ struct Surface<Content: View>: View {
         }
       }
       .clipShape(outline)
-      .environment(\.colorScheme, clear && !opaque ? .dark : scheme)
+      .tint(theme == .glass ? nil : theme.accent)
+      .environment(\.clipboardTheme, theme)
+      .environment(\.colorScheme, appearance)
   }
 }
 
@@ -106,6 +119,8 @@ struct Mark: View {
 }
 
 struct ContentPreview: View {
+  @Environment(\.clipboardTheme) private var theme
+
   let c: Clip
   var detail = false
   var body: some View {
@@ -120,7 +135,7 @@ struct ContentPreview: View {
     } else {
       Text(String(c.text.prefix(detail ? 16000 : 240)))
         .font(.system(size: detail ? 15 : 13, design: c.code ? .monospaced : .default))
-        .foregroundStyle(c.isLink ? Color.accentColor : .primary).multilineTextAlignment(.leading)
+        .foregroundStyle(c.isLink ? theme.accent : .primary).multilineTextAlignment(.leading)
         .lineSpacing(3)
         .lineLimit(detail ? nil : 5).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -141,8 +156,9 @@ extension Clip {
 struct DetailView: View {
   let item: Clip
   let clear: Bool
+  let theme: PasteTheme
   var body: some View {
-    Surface(clear: clear) {
+    Surface(clear: clear, theme: theme) {
       VStack(alignment: .leading, spacing: 12) {
         HStack {
           Mark(c: item)
@@ -203,12 +219,13 @@ struct QuickSettings: View {
         }
         Section {
           Toggle("显示截图浮窗", isOn: $shelf.showScreenshotThumbnail)
-          Text("截屏后在右下角停留 5 秒，悬停时保留。").font(.caption).foregroundStyle(.secondary)
+          Text("系统截图复制到剪贴板后，在右下角显示 5 秒。").font(.caption).foregroundStyle(.secondary)
         }
-        Section {
-          Picker("主题", selection: Binding(get: { shelf.theme }, set: { shelf.chooseTheme($0) })) {
-            ForEach(PasteTheme.allCases) { theme in Text(theme.rawValue).tag(theme) }
-          }
+        Section("主题") {
+          AppearancePicker(shelf: shelf)
+          Picker("收藏夹布局", selection: $shelf.boardLayout) {
+            ForEach(BoardLayout.allCases) { layout in Text(layout.label).tag(layout) }
+          }.pickerStyle(.segmented)
           if shelf.theme == .glass { Toggle("清透玻璃", isOn: $shelf.clearGlass) }
         }
       }.formStyle(.grouped)
@@ -218,6 +235,6 @@ struct QuickSettings: View {
         if shelf.positionSaved { Button("恢复跟随鼠标") { shelf.onResetPosition?() } }
         Button("全部菜单…", action: showMenu)
       }.padding(.horizontal, 20).padding(.bottom, 18)
-    }.frame(width: 410, height: 364)
+    }.frame(width: 448, height: 532).background(Color(nsColor: .windowBackgroundColor))
   }
 }

@@ -207,7 +207,7 @@ import ImageIO
       charactersIgnoringModifiers: value, isARepeat: false, keyCode: code)!
     return driver.panel.handle?(event) == true
   }
-  for theme in [PasteTheme.ticket, .classic, .glass] {
+  for theme in PasteTheme.allCases {
     model.chooseTheme(theme)
     model.filter(Shelf.pinnedScope)
     let pinned = model.selected!
@@ -218,11 +218,71 @@ import ImageIO
     model.filter("最近")
   }
   print("PASS unpin in filtered preview clears stale state across three themes")
+  precondition(BoardLayout.restored(nil, legacyTheme: "转盘") == .wheel)
+  precondition(BoardLayout.restored(nil, legacyTheme: "初版") == .grid)
+  precondition(BoardLayout.restored("grid", legacyTheme: "转盘") == .grid)
+  precondition(BoardLayout.restored("wheel", legacyTheme: "纸签") == .wheel)
+  precondition(PasteTheme.restored("初版") == .glass && PasteTheme.restored("转盘") == .darkroom)
+  precondition(PasteTheme.allCases.count == 3 && PasteTheme.restored(nil) == .glass)
+  precondition(PasteTheme.allCases.allSatisfy { PasteTheme.restored($0.rawValue) == $0 })
+  let menu = NSMenu()
+  driver.menuNeedsUpdate(menu)
+  precondition(menu.item(withTitle: "主题")?.submenu?.items.map(\.title) == ["玻璃", "纸签", "暗房"])
+  for item in menu.item(withTitle: "主题")!.submenu!.items {
+    driver.themeItem(item)
+    precondition(model.theme.rawValue == item.title)
+  }
+  print("PASS native theme menu, legacy appearance and independent board layout migration")
+  let marked = model.items[1].id
+  let savedID = model.showID
+  model.reserve(marked, at: 1)
+  model.switchTo(.board)
+  model.filter("收藏")
+  model.selected = marked
+  model.preview = marked
+  var quickPick: UUID?
+  model.onPaste = { clip, _ in quickPick = clip.id }
+  for theme in PasteTheme.allCases {
+    model.chooseTheme(theme)
+    precondition(
+      model.showID == savedID && model.style == .board && model.scope == "收藏"
+        && model.selected == marked && model.preview == marked)
+    for layout in BoardLayout.allCases {
+      model.boardLayout = layout
+      quickPick = nil
+      precondition(key(18, .command, "1") && quickPick == marked)
+      precondition(model.preview == marked && model.scope == "收藏")
+    }
+    model.naming = marked
+    model.nickname = "draft"
+    model.chooseTheme(theme == .glass ? .ticket : .glass)
+    precondition(model.naming == marked && model.nickname == "draft")
+    model.naming = nil
+  }
+  model.cancelEdits()
+  model.boardLayout = .grid
+  model.switchTo(.list)
+  model.query = "海"
+  model.filter("图片")
+  let selectedImage = model.selected
+  for theme in PasteTheme.allCases {
+    model.chooseTheme(theme)
+    precondition(
+      model.query == "海" && model.scope == "图片" && selectedImage != nil
+        && model.selected == selectedImage)
+  }
+  model.reserve(marked, at: nil)
+  model.query = ""
+  model.filter("最近")
+  model.onPaste = { _, _ in pastes += 1 }
+  print(
+    "PASS three appearances preserve searches, editing, preview, selection and the same assigned shortcut"
+  )
   model.chooseTheme(.ticket)
   precondition(key(49) && model.preview != nil)
   let start = model.preview
   precondition(
-    key(125) && model.navigating && model.preview == model.selected && start != model.preview)
+    key(125) && model.preview == model.selected && start != model.preview)
   precondition(key(53) && model.preview == nil)
   model.switchTo(.film)
   model.query = "abc"
@@ -230,9 +290,10 @@ import ImageIO
   model.query = ""
   model.switchTo(.board)
   precondition(!key(125, .option))
-  for theme in [PasteTheme.dial, .classic] {
+  for theme in PasteTheme.allCases {
     model.chooseTheme(theme)
-    precondition(!key(49) && !key(16, .command) && model.preview == nil)
+    precondition(key(49) && model.preview == model.selected && model.preview != nil)
+    precondition(key(16, .command) && model.preview == nil)
   }
   precondition(!key(18, [.shift, .command], "1") && !key(18, [.control, .command], "1"))
   let first = model.items.first!.id

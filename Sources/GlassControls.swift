@@ -83,6 +83,7 @@ struct GlassTool: PrimitiveButtonStyle {
     let tint: Color
     let raised: Bool
     let stretch: Bool
+    @Environment(\.clipboardTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
@@ -101,12 +102,24 @@ struct GlassTool: PrimitiveButtonStyle {
         selected
         ? (raised || scheme == .dark ? Color.white : tint)
         : Color.primary.opacity(hot || active ? 1 : 0.80)
-      Button(control).buttonStyle(.plain).foregroundStyle(ink)
+      let highlight = raised ? theme.accentInk : theme.accent
+      let labelColor =
+        theme == .glass
+        ? ink : selected ? highlight : Color.primary.opacity(hot || active ? 1 : 0.85)
+      Button(control).buttonStyle(.plain).foregroundStyle(labelColor)
         .background {
-          LensPane(
-            tint: base, strength: active || hot || selected ? 1 : (raised ? 0.68 : 0),
-            point: UnitPoint(x: 0.45 + dx / 15, y: 0.25 + dy / 15), pressed: active
-          )
+          Group {
+            if theme != .glass {
+              MaterialControl(
+                theme: theme, selected: selected, prominent: raised, pressed: active,
+                strength: active || hot || selected ? 1 : 0)
+            } else {
+              LensPane(
+                tint: base, strength: active || hot || selected ? 1 : (raised ? 0.68 : 0),
+                point: UnitPoint(x: 0.45 + dx / 15, y: 0.25 + dy / 15), pressed: active
+              )
+            }
+          }
           .scaleEffect(x: factor + abs(dx) * 0.026, y: factor + abs(dy) * 0.032)
           .offset(x: dx, y: dy)
         }
@@ -139,20 +152,33 @@ struct GlassTool: PrimitiveButtonStyle {
 }
 
 struct GlassTrack: View {
+  @Environment(\.clipboardTheme) private var theme
+
   @Environment(\.colorScheme) private var scheme
   var body: some View {
-    Capsule().fill(.black.opacity(scheme == .dark ? 0.16 : 0.06))
-      .overlay(
-        Capsule().strokeBorder(
-          LinearGradient(
-            colors: [.black.opacity(0.105), .clear, .white.opacity(0.23)], startPoint: .top,
-            endPoint: .bottom), lineWidth: 0.85)
-      )
-      .allowsHitTesting(false)
+    if theme == .glass {
+      Capsule().fill(.black.opacity(scheme == .dark ? 0.16 : 0.06))
+        .overlay(
+          Capsule().strokeBorder(
+            LinearGradient(
+              colors: [.black.opacity(0.105), .clear, .white.opacity(0.23)], startPoint: .top,
+              endPoint: .bottom), lineWidth: 0.85)
+        )
+        .allowsHitTesting(false)
+    } else {
+      let shape = RoundedRectangle(cornerRadius: theme.controlRadius + 3, style: .continuous)
+      shape.fill(theme == .ticket ? Color(rgb: 0xEAE0CE) : Color(rgb: 0x111214))
+        .overlay(
+          shape.strokeBorder(.primary.opacity(theme == .ticket ? 0.12 : 0.16), lineWidth: 0.8)
+        )
+        .allowsHitTesting(false)
+    }
   }
 }
 
 struct GlassSwitcher: View {
+  @Environment(\.clipboardTheme) private var theme
+
   @ObservedObject var shelf: Shelf
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.colorScheme) private var scheme
@@ -178,21 +204,31 @@ struct GlassSwitcher: View {
         Capsule().fill(.primary.opacity(0.055)).frame(width: 39, height: 27)
           .offset(x: CGFloat(hovering.rawValue - 1) * 40).allowsHitTesting(false)
       }
-      LensPane(point: .init(x: 0.28 + (center - 23) / 205, y: 0.08), pressed: pressed)
-        .frame(width: pressed ? 44 + reach : 40, height: pressed ? 32 : 28)
-        .offset(x: center - 63, y: pressed ? GlassMotion.pull(y - 17, limit: 3) : 0)
-        .animation(
-          reduced ? nil : (pressed ? GlassMotion.track : GlassMotion.settle), value: center
-        )
-        .animation(
-          reduced ? nil : (pressed ? GlassMotion.touch : GlassMotion.settle), value: pressed)
+      Group {
+        if theme == .glass {
+          LensPane(point: .init(x: 0.28 + (center - 23) / 205, y: 0.08), pressed: pressed)
+        } else {
+          MaterialControl(
+            theme: theme, selected: true, prominent: true, pressed: pressed, strength: 1)
+        }
+      }
+      .frame(width: pressed ? 44 + reach : 40, height: pressed ? 32 : 28)
+      .offset(x: center - 63, y: pressed ? GlassMotion.pull(y - 17, limit: 3) : 0)
+      .animation(
+        reduced ? nil : (pressed ? GlassMotion.track : GlassMotion.settle), value: center
+      )
+      .animation(
+        reduced ? nil : (pressed ? GlassMotion.touch : GlassMotion.settle), value: pressed)
       HStack(spacing: 0) {
         ForEach(ClipStyle.allCases) { style in
           let active = style == indicated
           Image(systemName: style.symbol)
             .symbolVariant(active && style == .board ? .fill : .none)
             .font(.system(size: 14, weight: active ? .semibold : .medium))
-            .foregroundStyle(Color.primary.opacity(active || hovering == style ? 1 : 0.60))
+            .foregroundStyle(
+              active && theme != .glass
+                ? theme.accentInk : Color.primary.opacity(active || hovering == style ? 1 : 0.65)
+            )
             .scaleEffect(active && pressed ? 1.09 : 1)
             .animation(reduced ? nil : GlassMotion.settle, value: active)
             .frame(width: 40, height: 32).contentShape(Rectangle()).help(style.label)
@@ -219,7 +255,23 @@ struct GlassSwitcher: View {
   }
 }
 
-struct GlassTile: View {
+struct RecordTile: View {
+  let clip: Clip
+  let selected: Bool
+  let radius: CGFloat
+  var row = false
+  var film = false
+  @Environment(\.clipboardTheme) private var theme
+  var body: some View {
+    switch theme {
+    case .glass: GlassTile(selected: selected, radius: radius, row: row)
+    case .ticket: TicketTile(nature: clip.nature, selected: selected, row: row, film: film)
+    case .darkroom: DarkroomTile(selected: selected, row: row)
+    }
+  }
+}
+
+private struct GlassTile: View {
   var selected: Bool
   var radius: CGFloat
   var row = false
@@ -314,10 +366,20 @@ final class RimView: NSView {
 }
 
 struct MenuGleam: ViewModifier {
+  @Environment(\.clipboardTheme) private var theme
+
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduced
   func body(content: Content) -> some View {
-    content.background { LensPane(strength: hovered ? 1 : 0).padding(.horizontal, -2) }
-      .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.13), value: hovered)
+    content.background {
+      if theme == .glass {
+        LensPane(strength: hovered ? 1 : 0).padding(.horizontal, -2)
+      } else {
+        MaterialControl(
+          theme: theme, selected: false, prominent: false, pressed: false, strength: hovered ? 1 : 0
+        )
+      }
+    }
+    .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.13), value: hovered)
   }
 }

@@ -18,178 +18,186 @@ private struct Spoke: Shape {
   }
 }
 
+enum BoardLayout: String, CaseIterable, Identifiable {
+  case grid, wheel
+  var id: String { rawValue }
+  var label: String { self == .grid ? "九宫格" : "转盘" }
+  var symbol: String { self == .grid ? "square.grid.3x3" : "dial.medium" }
+  static func restored(_ raw: String?, legacyTheme: String?) -> BoardLayout {
+    raw.flatMap(Self.init(rawValue:)) ?? (legacyTheme == "转盘" ? .wheel : .grid)
+  }
+}
+
+struct BoardLayoutControl: View {
+  @ObservedObject var shelf: Shelf
+  var body: some View {
+    HStack(spacing: 2) {
+      ForEach(BoardLayout.allCases) { layout in
+        let on = layout == shelf.boardLayout
+        Button {
+          shelf.boardLayout = layout
+        } label: {
+          Image(systemName: layout.symbol).font(.system(size: 13, weight: .medium)).frame(
+            width: 30, height: 25)
+        }.buttonStyle(GlassTool(selected: on))
+          .help(layout.label).accessibilityLabel(layout.label)
+          .accessibilityAddTraits(on ? .isSelected : [])
+      }
+    }.accessibilityElement(children: .contain).accessibilityLabel("收藏夹布局")
+  }
+}
+
+// Only the content area changes. The same nine entries drive the grid,
+// clockwise sectors, keyboard shortcuts and pagination.
 struct DialBoardView<Actions: View>: View {
   @ObservedObject var shelf: Shelf
-  var entries: [Clip]
   @ViewBuilder var actions: (Clip) -> Actions
+  @Environment(\.clipboardTheme) private var theme
+  @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduced
-  private let colors: [Color] = [
-    Color(red: 1, green: 0.76, blue: 0.16), Color(red: 0.65, green: 0.90, blue: 1),
-    Color(red: 1, green: 0.66, blue: 0.64), Color(red: 0.73, green: 0.9, blue: 0.5),
-    Color(red: 0.87, green: 0.77, blue: 1), Color(red: 1, green: 0.77, blue: 0.59),
-    Color(red: 0.53, green: 0.85, blue: 0.79), Color(red: 0.80, green: 0.83, blue: 1),
-    Color(red: 1, green: 0.68, blue: 0.85),
-  ]
-  private var list: [Clip?] { shelf.dial }
-  private var current: Int { shelf.page(in: list) }
-  private var count: Int { (list.count + 8) / 9 }
-  private func group(_ name: String) -> some View {
-    let active = shelf.scope == name
-    let symbol =
-      ["最近": "clock", "图片": "photo", Shelf.pinnedScope: "pin", "链接": "link", "收藏": "bookmark"][name]
-      ?? "folder"
-    return Button {
-      shelf.filter(name)
-    } label: {
-      HStack(spacing: 10) {
-        Image(systemName: symbol).frame(width: 16).foregroundStyle(
-          active ? TakeTheme.yuzu : Color.white.opacity(0.58))
-        Text(Shelf.scopeTitle(name)).font(.system(size: 13, weight: active ? .semibold : .regular))
-          .lineLimit(1)
-        Spacer(minLength: 0)
-        if active { Circle().fill(TakeTheme.yuzu).frame(width: 5, height: 5) }
-      }.padding(.horizontal, 11).frame(height: 33).contentShape(Rectangle())
-        .background(
-          active ? Color.white.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 8)
-        )
-        .foregroundStyle(active ? .white : Color.white.opacity(0.8))
-    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+  private func take(_ c: Clip) {
+    shelf.selected = c.id
+    shelf.onPaste?(c, NSEvent.modifierFlags.contains(.option))
   }
-  private var groupSelector: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 4) {
-          ForEach(shelf.base, id: \.self) { group($0) }
-          if !shelf.groups.isEmpty {
-            Text("我的分组").font(.caption).foregroundStyle(.secondary).padding(.leading, 12).padding(
-              .top, 14)
-            ForEach(shelf.groups, id: \.self) { group($0) }
-          }
-        }
-      }
-      HStack(spacing: 8) {
-        Button {
-          shelf.turnPage(-1)
-        } label: {
-          Image(systemName: "chevron.left").frame(width: 22, height: 25)
-        }.disabled(current == 0).help("上一页").accessibilityLabel("上一页")
-        Text("\(current+1) / \(count)").font(.system(size: 12, design: .monospaced))
-        Button {
-          shelf.turnPage(1)
-        } label: {
-          Image(systemName: "chevron.right").frame(width: 22, height: 25)
-        }.disabled(current + 1 == count).help("下一页").accessibilityLabel("下一页")
-      }.buttonStyle(.plain).frame(maxWidth: .infinity)
-    }.padding(13).frame(width: 157).background(TakeTheme.ash)
+  private func paint(_ c: Clip?, selected: Bool) -> Color {
+    if selected { return theme.accent }
+    guard let c else { return Color.primary.opacity(0.045) }
+    switch theme {
+    case .glass: return .white.opacity(scheme == .dark ? 0.095 : 0.60)
+    case .ticket: return c.nature.stock
+    case .darkroom: return Color(rgb: 0x303136)
+    }
   }
-  @ViewBuilder private func legend(_ item: Clip?, _ index: Int, _ width: CGFloat, _ bright: Bool)
-    -> some View
-  {
+  private func legend(_ c: Clip, index: Int, side: CGFloat, active: Bool) -> some View {
     VStack(spacing: 3) {
-      HStack(spacing: 3) {
-        if item?.dialSlot == index + 1 { Image(systemName: "lock.fill").font(.system(size: 9)) }
-        Text("⌘\(index+1)").font(.system(size: 11, weight: .semibold, design: .rounded))
+      Text("⌘\(index+1)").monospacedDigit().font(.system(size: 11, weight: .semibold))
+      if c.image {
+        ClipPicture(clip: c, pixels: 96) { image in
+          Image(nsImage: image).resizable().scaledToFill().frame(width: 32, height: 21)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+        }.frame(width: 32, height: 21)
+      } else if let color = c.colorSample {
+        RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: color))
+          .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.52)))
+          .frame(width: 25, height: 18)
+      } else {
+        Image(systemName: c.nature.glyph).font(.system(size: 15, weight: .medium)).frame(height: 18)
       }
-      if let c = item {
-        if c.image {
-          PreviewSurface(c: c).frame(width: width * 0.65, height: 24)
-        } else {
-          Image(systemName: TakeTheme.symbol(c)).font(.system(size: 17, weight: .medium)).frame(
-            height: 22)
-        }
-        Text(c.alias ?? c.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-          .truncationMode(.middle)
-      }
-    }.frame(width: width).foregroundStyle(
-      bright ? TakeTheme.coal : item == nil ? .white.opacity(0.36) : colors[index])
+      Text(c.title).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.tail)
+    }.frame(width: side * 0.174)
+      .foregroundStyle(active ? theme.accentInk : Color.primary)
   }
-  @ViewBuilder private func ring(_ entries: [Clip?], _ side: CGFloat) -> some View {
-    let radius = side / 2
-    let half = sizeForCenter(side)
-    let selected =
-      shelf.selected.flatMap { id in entries.firstIndex(where: { $0?.id == id }) }
-      ?? entries.firstIndex(where: { $0 != nil })
-    ZStack {
-      ForEach(0..<9, id: \.self) { i in
-        let item: Clip? = i < entries.count ? entries[i] : nil
-        let angle = (Double(i) * 40 - 90) * Double.pi / 180
-        let active = i == selected
-        let spoke = Spoke(number: i)
-        let bg =
-          active ? colors[i] : item == nil ? Color.white.opacity(0.04) : colors[i].opacity(0.13)
-        spoke.fill(bg)
-        let x = radius + cos(angle) * radius * 0.753
-        let y = radius + sin(angle) * radius * 0.753
-        if let c = item {
-          Button {
-            shelf.onPaste?(c, NSEvent.modifierFlags.contains(.option))
-          } label: {
-            ZStack {
-              spoke.fill(Color.clear)
-              legend(c, i, side * 0.174, active).position(x: x, y: y)
-            }.frame(width: side, height: side).contentShape(spoke)
-          }.buttonStyle(.plain).accessibilityLabel("⌘\(i+1) " + c.title)
-            .contextMenu { actions(c) }
-        } else {
-          legend(nil, i, side * 0.17, false).position(x: x, y: y).allowsHitTesting(false)
-        }
-      }
-      if let i = selected, let c = entries[i] {
+  private func sector(_ c: Clip?, index: Int, side: CGFloat, active: Bool) -> some View {
+    let shape = Spoke(number: index)
+    let angle = Double(40 * index - 90) * .pi / 180
+    let center = side / 2
+    let position = CGPoint(
+      x: center + cos(angle) * center * 0.756, y: center + sin(angle) * center * 0.756)
+    return ZStack {
+      shape.fill(paint(c, selected: active))
+        .overlay(shape.stroke(.primary.opacity(0.13), lineWidth: 0.7))
+        .allowsHitTesting(false)
+      if let c {
         Button {
-          shelf.onPaste?(c, NSEvent.modifierFlags.contains(.option))
+          take(c)
         } label: {
           ZStack {
-            Circle().fill(TakeTheme.ash)
-              .overlay(Circle().strokeBorder(colors[i].opacity(0.74), lineWidth: 1))
-            VStack(spacing: 7) {
-              HStack(spacing: 5) {
-
-                Text(c.alias ?? c.origin).lineLimit(1)
-              }.font(.system(size: 12, weight: .medium)).foregroundStyle(colors[i])
-              PreviewSurface(c: c, wheel: true).frame(width: half * 0.79, height: half * 0.43)
-              Color.clear.frame(height: 22)
-            }.frame(width: half * 0.8)
-          }.frame(width: half, height: half).contentShape(Circle())
-        }.buttonStyle(.plain).accessibilityLabel("取用当前项").contextMenu { actions(c) }
-          .overlay {
-            ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }.offset(y: half * 0.30)
-          }.revealActionsOnHover()
+            shape.fill(Color.clear)
+            legend(c, index: index, side: side, active: active).position(position)
+          }.frame(width: side, height: side).contentShape(shape)
+        }.buttonStyle(SoftPress())
+          .contextMenu { actions(c) }
+          .accessibilityLabel("⌘\(index+1) " + c.title)
+          .accessibilityAddTraits(active ? .isSelected : [])
       } else {
-        VStack(spacing: 9) {
-          Image(systemName: "circle.dashed").font(.title)
-          Text(shelf.query.isEmpty ? "分组暂无内容" : "没有匹配项")
-          Button("查看最近") {
-            shelf.query = ""
-            shelf.filter("最近")
-          }.buttonStyle(.plain).foregroundStyle(TakeTheme.yuzu)
-        }
+        Text("⌘\(index+1)").font(.caption).foregroundStyle(.tertiary).position(position)
+          .allowsHitTesting(false)
       }
-    }
-    .frame(width: side, height: side)
-    .animation(reduced ? nil : .easeOut(duration: 0.13), value: shelf.selected)
-    .onContinuousHover { phase in
-      guard shelf.naming == nil, shelf.addTo == nil, case .active(let point) = phase else { return }
-      let dx = point.x - radius
-      let dy = point.y - radius
-      let r = hypot(dx, dy)
-      if r < radius * 0.5 || r > radius { return }
-      let i = Int(floor((atan2(dy, dx) * 180 / Double.pi + 90 + 20 + 360) / 40)) % 9
-      if i < entries.count, let c = entries[i], shelf.selected != c.id { shelf.selected = c.id }
     }
   }
-  private func sizeForCenter(_ size: CGFloat) -> CGFloat { size * 0.49 }
-  var body: some View {
-    let slots = list
-    let offset = shelf.page(in: slots) * 9
-    let visible = Array(slots.dropFirst(offset).prefix(9))
-    HStack(spacing: 0) {
-      groupSelector
-      GeometryReader { g in
-        let size = max(1, min(g.size.width, g.size.height) - 18)
-        ring(visible, size)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+  private func hub(_ c: Clip, side: CGFloat) -> some View {
+    VStack(spacing: 3) {
+      Button {
+        take(c)
+      } label: {
+        VStack(spacing: 6) {
+          Mark(c: c)
+          Text(c.alias ?? c.origin).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            .frame(maxWidth: side * 0.36)
+        }.contentShape(Rectangle())
+      }.buttonStyle(SoftPress()).accessibilityLabel("取用当前项")
+      ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }
+    }
+    .frame(width: side * 0.47, height: side * 0.47)
+    .background(Circle().fill(.primary.opacity(0.035)))
+    .overlay(
+      Circle().strokeBorder(theme.accent.opacity(0.46), lineWidth: 1).allowsHitTesting(false)
+    )
+    .contextMenu { actions(c) }
+    .revealActionsOnHover()
+  }
+  private func wheel(_ entries: [Clip?], selected: Int, side: CGFloat) -> some View {
+    let center = side / 2
+    return ZStack {
+      ForEach(0..<9, id: \.self) { index in
+        sector(entries[index], index: index, side: side, active: index == selected)
       }
-    }.background(TakeTheme.coal).foregroundStyle(.white).frame(
-      maxWidth: .infinity, maxHeight: .infinity)
+      if let current = entries[selected] {
+        hub(current, side: side)
+      }
+    }.frame(width: side, height: side)
+      .animation(reduced ? nil : .easeOut(duration: 0.11), value: selected)
+      .onContinuousHover { phase in
+        guard !shelf.editing, case .active(let point) = phase else { return }
+        let x = point.x - center
+        let y = point.y - center
+        let r = hypot(x, y)
+        guard r > center * 0.511, r < center - 2 else { return }
+        let index = Int(floor((atan2(y, x) * 180 / .pi + 470) / 40)) % 9
+        if let c = entries[index], c.id != shelf.selected { shelf.selected = c.id }
+      }
+  }
+  private func card(_ c: Clip, index: Int) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("⌘\(index+1)").font(.system(size: 14, weight: .semibold, design: .rounded))
+          .foregroundStyle(theme == .glass && scheme == .dark ? Color.primary : theme.accent)
+        if c.dialSlot == index + 1 { Image(systemName: "lock.fill").font(.caption).help("已指定快捷位") }
+        Spacer(minLength: 4)
+        if !c.folders.isEmpty {
+          Label(c.folders.joined(separator: " · "), systemImage: "folder").font(.caption)
+            .lineLimit(1).foregroundStyle(.secondary)
+        }
+      }.frame(height: 25)
+      Button {
+        take(c)
+      } label: {
+        VStack(alignment: .leading, spacing: 9) {
+          ContentPreview(c: c).frame(maxWidth: .infinity, maxHeight: .infinity)
+          if let alias = c.alias { Text(alias).lineLimit(1).font(.headline) }
+          Text(c.hint).foregroundStyle(.secondary).font(.caption).lineLimit(1)
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+      }.buttonStyle(SoftPress()).accessibilityLabel("取用 " + c.title)
+    }.padding(13)
+      .background { RecordTile(clip: c, selected: true, radius: 16) }
+      .contextMenu { actions(c) }
+  }
+  var body: some View {
+    let slots = shelf.dial
+    let start = shelf.page(in: slots) * 9
+    let entries = (0..<9).map { slots.indices.contains(start + $0) ? slots[start + $0] : nil }
+    let selected =
+      entries.firstIndex { $0?.id == shelf.selected && $0 != nil } ?? entries.firstIndex {
+        $0 != nil
+      } ?? 0
+    GeometryReader { geo in
+      let side = min(geo.size.height, geo.size.width * 0.60)
+      HStack(spacing: 14) {
+        wheel(entries, selected: selected, side: side)
+        if let c = entries[selected] { card(c, index: selected).frame(height: side - 10) }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .padding(.horizontal, 14).padding(.vertical, 6)
+    .disabled(shelf.editing)
   }
 }

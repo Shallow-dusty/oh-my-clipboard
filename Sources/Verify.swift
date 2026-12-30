@@ -27,10 +27,13 @@ import SwiftUI
   let original = themes.items.map(\.id)
   for theme in PasteTheme.allCases {
     themes.chooseTheme(theme)
-    for style in ClipStyle.allCases {
-      themes.filter(style == .film ? "图片" : "最近")
+    for (style, layout) in [
+      (ClipStyle.list, BoardLayout.grid), (.film, .grid), (.board, .grid), (.board, .wheel),
+    ] {
       themes.switchTo(style)
-      let rect = NSRect(origin: .zero, size: theme.size(style))
+      themes.boardLayout = layout
+      themes.filter(style == .film ? "图片" : style == .board ? "收藏" : "最近")
+      let rect = NSRect(origin: .zero, size: style.size)
       let host = NSHostingView(
         rootView: OhMyClipboardRoot(shelf: themes)
           .environment(\.colorScheme, .light)
@@ -38,10 +41,19 @@ import SwiftUI
       let w = NSPanel(
         contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
         defer: false)
+      w.isReleasedWhenClosed = false
+      w.alphaValue = 0
+      w.ignoresMouseEvents = true
+      w.setFrameOrigin(NSPoint(x: -22000, y: -22000))
       w.contentView = host
       host.frame = rect
+      w.orderBack(nil)
+      defer {
+        w.orderOut(nil)
+        w.close()
+      }
       w.displayIfNeeded()
-      RunLoop.main.run(until: Date().addingTimeInterval(0.48))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.65))
       host.layoutSubtreeIfNeeded()
       precondition(host.bounds.width == rect.width && host.bounds.height == rect.height)
       precondition(themes.items.map(\.id) == original)
@@ -52,11 +64,12 @@ import SwiftUI
       if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
         host.cacheDisplay(in: host.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])?.write(
-          to: out.appendingPathComponent("theme-\(theme.rawValue)-\(style.rawValue).png"))
+          to: out.appendingPathComponent(
+            "theme-\(theme.rawValue)-\(layout == .wheel ? 3 : style.rawValue).png"))
       }
     }
   }
-  print("PASS four themes × three views, shared history and Pi window routing")
+  print("PASS three appearances × four shared layouts, shared history and Pi window routing")
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: dir) }
   let path = dir.appendingPathComponent("test.plist")

@@ -16,6 +16,22 @@ enum ClipStyle: Int, CaseIterable, Identifiable {
   }
 }
 
+enum Nature {
+  case picture, link, command
+  case color(Int)
+  case note, document
+  var glyph: String {
+    switch self {
+    case .picture: return "photo.on.rectangle.angled"
+    case .link: return "link"
+    case .command: return "chevron.left.forwardslash.chevron.right"
+    case .color: return "eyedropper"
+    case .note: return "textformat"
+    case .document: return "doc.plaintext"
+    }
+  }
+}
+
 struct Clip: Codable, Identifiable, Sendable {
   var id = UUID()
   var bundleID: String? = nil
@@ -65,22 +81,43 @@ struct Clip: Codable, Identifiable, Sendable {
   }
 }
 
+extension Clip {
+  var nature: Nature {
+    if image { return .picture }
+    let trimmed = self.trimmed
+    if trimmed.hasPrefix("#"), [4, 7].contains(trimmed.count),
+      trimmed.dropFirst().allSatisfy({ $0.isHexDigit })
+    {
+      let body =
+        trimmed.count == 4
+        ? trimmed.dropFirst().map { String(repeating: String($0), count: 2) }.joined()
+        : String(trimmed.dropFirst())
+      if let value = Int(body, radix: 16) { return .color(value) }
+    }
+    let prefix = trimmed.prefix(8).lowercased()
+    if prefix.hasPrefix("https://") || prefix.hasPrefix("http://") { return .link }
+    if ["Ghostty", "终端", "iTerm2", "Terminal", "Xcode", "Cursor", "Visual Studio Code", "VS Code"]
+      .contains(origin)
+      || [
+        "git ", "ls ", "pnpm ", "cargo ", "swift ", "npm ", "python ", "$ ", "docker ", "brew ",
+        "cd ", "function ", "let ", "var ", "func ",
+      ].contains(where: { trimmed.hasPrefix($0) })
+    {
+      return .command
+    }
+    return text.contains("\n") ? .document : .note
+  }
+}
+
 @MainActor final class Shelf: ObservableObject {
   @Published var theme: PasteTheme = .glass
+  @Published var boardLayout: BoardLayout = .grid
   @Published var directTarget = false
   @Published var confirmUnstar: UUID?
-  @Published var navigating = false
-  var usesSlots: Bool { board && (theme == .glass || theme == .dial) }
-  func changeScope(_ name: String) {
-    preview = nil
-    filter(name)
-  }
   func pin(_ id: UUID) { edit(id) { $0.pinned.toggle() } }
   func chooseTheme(_ new: PasteTheme) {
-    guard theme != new else { return }
-    cancelEdits()
-    theme = new
-    if board && new == .glass && !groups.contains(scope) { filter("收藏") }
+    // An appearance change must never change the selection, query, slot order or editing state.
+    if theme != new { theme = new }
   }
   @Published var showsMenuBar = true
   @Published var showScreenshotThumbnail = true
@@ -90,7 +127,6 @@ struct Clip: Codable, Identifiable, Sendable {
   @Published var clearGlass = false
   @Published var prompt: UUID?
   @Published var confirmSelected = false
-  var supportsPreview: Bool { theme == .glass || theme == .ticket || (theme == .classic && !board) }
   func removeRequest(_ id: UUID) {
     cancelEdits()
     prompt = id
@@ -122,7 +158,6 @@ struct Clip: Codable, Identifiable, Sendable {
   func cancelEdits() {
     confirmSelected = false
     confirmUnstar = nil
-    navigating = false
     naming = nil
     addTo = nil
     prompt = nil
@@ -143,7 +178,7 @@ struct Clip: Codable, Identifiable, Sendable {
     }
     selected =
       found.contains(where: { $0.id == old })
-      ? old : (usesSlots ? dial.compactMap { $0 }.first?.id : found.first?.id)
+      ? old : (board ? dial.compactMap { $0 }.first?.id : found.first?.id)
     preview = nil
   }
   @Published var items: [Clip] = []
@@ -172,7 +207,7 @@ struct Clip: Codable, Identifiable, Sendable {
     }
   }
   func pick(_ index: Int, copy: Bool = false) {
-    if usesSlots {
+    if board {
       let source = dial
       let i = page(in: source) * 9 + index
       guard (0..<9).contains(index), source.indices.contains(i), let entry = source[i] else {
@@ -193,10 +228,8 @@ struct Clip: Codable, Identifiable, Sendable {
   @Published var addTo: UUID?
   @Published var preview: UUID?
   @Published var feedback = "只复制模式"
-  var onCapture: (() -> Void)?
   var onPaste: ((Clip, Bool) -> Void)?
   var onToggle: (() -> Void)?
-  var onClose: (() -> Void)?
   let file: URL
   var failed = false
   // The old reserved key keeps existing user folders called “置顶” addressable.
@@ -370,16 +403,15 @@ struct Clip: Codable, Identifiable, Sendable {
     return .maskCommand
   }
   func move(_ d: Int) {
-    navigating = true
-    defer { if preview != nil && supportsPreview { preview = selected } }
-    if usesSlots && abs(d) == 3 {
+    defer { if preview != nil { preview = selected } }
+    if board && abs(d) == 3 {
       let grid = dial
       guard let i = grid.firstIndex(where: { $0?.id == selected }) else { return }
       let target = i + d
       if grid.indices.contains(target), let next = grid[target] { selected = next.id }
       return
     }
-    let list = usesSlots ? dial.compactMap { $0 } : found
+    let list = board ? dial.compactMap { $0 } : found
     guard !list.isEmpty else { return }
     let n = list.firstIndex(where: { $0.id == selected }) ?? (d > 0 ? -1 : 0)
     let i = n + d
@@ -437,8 +469,7 @@ extension Shelf {
     return (entries.firstIndex(where: { $0?.id == id }) ?? 0) / 9
   }
   func turnPage(_ d: Int) {
-    navigating = true
-    defer { if preview != nil && supportsPreview { preview = selected } }
+    defer { if preview != nil { preview = selected } }
     let pages = dial
     let p = page(in: pages) + d
     if p < 0 || p * 9 >= pages.count { return }
@@ -447,6 +478,6 @@ extension Shelf {
   func filter(_ new: String) {
     if scope != new { preview = nil }
     scope = new
-    selected = usesSlots ? dial.compactMap { $0 }.first?.id : found.first?.id
+    selected = board ? dial.compactMap { $0 }.first?.id : found.first?.id
   }
 }

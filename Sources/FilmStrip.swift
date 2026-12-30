@@ -60,6 +60,8 @@ struct FilmTile: View {
   let clip: Clip
   let selected: Bool
   let hovered: Bool
+  @Environment(\.clipboardTheme) private var theme
+
   @Environment(\.accessibilityReduceMotion) private var reduced
   private var enlarged: Bool { hovered && selected && !reduced }
   private var snippet: String {
@@ -84,19 +86,22 @@ struct FilmTile: View {
         } else {
           Text(snippet)
             .font(.system(size: clip.code ? 11 : 12, design: clip.code ? .monospaced : .default))
-            .foregroundStyle(clip.isLink ? Color.accentColor : .primary)
+            .foregroundStyle(clip.isLink ? theme.accent : .primary)
             .lineLimit(4).lineSpacing(2).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9).padding(
               .vertical, 5)
         }
       }
       .frame(width: FilmLayout.card.width, height: FilmLayout.card.height)
-      .background { GlassTile(selected: selected, radius: 10) }
+      .background { RecordTile(clip: clip, selected: selected, radius: 10, film: true) }
       .shadow(color: .black.opacity(enlarged ? 0.16 : 0), radius: 4, y: 2)
       .scaleEffect(enlarged ? FilmLayout.hoverScale : 1)
       .offset(y: enlarged ? -1 : 0)
       Text(clip.alias ?? clip.origin).lineLimit(1).truncationMode(.tail)
-        .font(.system(size: 11, weight: .medium))
+        .font(
+          .system(size: 11, weight: selected ? .semibold : .medium, design: theme.secondaryDesign)
+        )
+        .foregroundStyle(selected && theme != .glass ? theme.accent : Color.primary)
         .frame(width: 53, height: 15, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .offset(y: enlarged ? 3 : 0)
