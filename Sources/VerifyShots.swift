@@ -75,6 +75,31 @@ import UniformTypeIdentifiers
     "PASS screenshot EXIF, ordinary image excluded, geometry, 5s timer + pause/resume, four markup tools, original dimensions, file promise round trip"
   )
 
+  let folder = directory.appendingPathComponent("qa-drag-\(UUID())", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let now = Date()
+  let transfer = try ScreenshotDrag(png, when: now, directory: folder)
+  let cancelled = try ScreenshotDrag(png, when: now, directory: folder)
+  precondition(transfer.url != cancelled.url)
+  cancelled.finish(accepted: false)
+  precondition(!FileManager.default.fileExists(atPath: cancelled.url.path))
+  board.clearContents()
+  precondition(board.writeObjects([transfer]) && board.pasteboardItems?.count == 1)
+  let files =
+    board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+  precondition(files?.count == 1 && files?.first?.pathExtension == "png")
+  precondition(board.data(forType: .png) == png && board.data(forType: .tiff) != nil)
+  transfer.finish(accepted: true)
+  let dropped = try Data(contentsOf: files![0])
+  precondition(dropped == png)
+  let attrs = try FileManager.default.attributesOfItem(atPath: transfer.url.path)
+  precondition((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+  ScreenshotDrag.resumeCleanup(
+    in: folder, now: now.addingTimeInterval(ScreenshotDrag.lifetime + 60))
+  precondition(!FileManager.default.fileExists(atPath: transfer.url.path))
+  print(
+    "PASS one readable file URL, original PNG bytes, TIFF, private mode, cancellation and expiry")
+
   var cursor = NSPoint(x: -99999, y: -99999)
   let panel = ScreenshotShelf(demo, pointer: { cursor })
   panel.drag(true)

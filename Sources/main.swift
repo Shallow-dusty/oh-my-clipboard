@@ -33,6 +33,7 @@ final class QuickWindow: NSPanel {
     super.init()
   }
   private func startLive() {
+    DispatchQueue.global(qos: .utility).async { ScreenshotDrag.resumeCleanup() }
     loading = true
     let file = shelf.file
     Favorites.io.async { [weak self] in

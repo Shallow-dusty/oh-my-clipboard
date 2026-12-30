@@ -57,8 +57,7 @@ enum ScreenShot {
   }
 }
 
-// The provider retains its own immutable representation for delayed drops.
-// No temporary files are written for a cancelled drag or for image-only destinations.
+// Fallback for destinations supporting native file promises when a URL cannot be staged.
 final class PNGPromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
   let data: Data
   let name: String

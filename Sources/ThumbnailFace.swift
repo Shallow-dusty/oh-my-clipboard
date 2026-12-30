@@ -4,7 +4,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
   weak var owner: ScreenshotShelf?
   private var area: NSTrackingArea?
   private var press: NSEvent?
-  private var activePromise: PNGPromise?
+  private var activeWriter: (any NSPasteboardWriting)?
   private var photo: NSRect {
     NSRect(x: 10, y: 10, width: bounds.width - 20, height: bounds.height - 28)
   }
@@ -20,7 +20,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel("截屏缩略图，打开并标注")
-    setAccessibilityHelp("点右下角的更多操作可置顶、收藏或另存为")
+    setAccessibilityHelp("拖到输入框或访达可导出原图，点右下角可置顶、收藏或另存为")
   }
   required init?(coder: NSCoder) { fatalError() }
   override func accessibilityPerformPress() -> Bool {
@@ -145,8 +145,15 @@ final class ThumbnailFace: NSView, NSDraggingSource {
       return
     }
     press = nil
-    let writer = PNGPromise(bytes, when: card.clip.when)
-    activePromise = writer
+    let writer: any NSPasteboardWriting
+    do {
+      writer = try ScreenshotDrag(bytes, when: card.clip.when)
+    } catch {
+      // Keep the image and file-promise paths available even on a full disk.
+      writer = PNGPromise(bytes, when: card.clip.when)
+      owner.onError?("无法创建拖放文件，可用粘贴")
+    }
+    activeWriter = writer
     let item = NSDraggingItem(pasteboardWriter: writer)
     item.setDraggingFrame(photo, contents: card.image)
     beginDraggingSession(with: [item], event: origin, source: self)
@@ -157,7 +164,8 @@ final class ThumbnailFace: NSView, NSDraggingSource {
   func draggingSession(
     _ session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation
   ) {
-    activePromise = nil
+    (activeWriter as? ScreenshotDrag)?.finish(accepted: !operation.isEmpty)
+    activeWriter = nil
     if !operation.isEmpty { owner?.removeFront() }
     owner?.drag(false)
   }
