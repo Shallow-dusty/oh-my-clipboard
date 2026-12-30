@@ -23,7 +23,9 @@ extension Shelf {
       star(id)
     }
   }
-  var confirming: Bool { pendingClear != nil || confirmUnstar != nil || prompt != nil }
+  var confirming: Bool {
+    pendingGroupDeletion != nil || pendingClear != nil || confirmUnstar != nil || prompt != nil
+  }
 }
 
 extension EnvironmentValues {

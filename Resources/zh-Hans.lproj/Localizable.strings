@@ -11,7 +11,7 @@
 "nameFavorite" = "为这条收藏命名…";
 "renameFavorite" = "重命名收藏…";
 "favoriteAndGroup" = "收藏并加入分组";
-"manageGroups" = "管理收藏分组";
+"manageGroups" = "选择所属分组";
 "multiGroup" = "可多选，取消勾选即可移出分组";
 "newGroup" = "新建分组并加入…";
 "assignShortcut" = "设置收藏夹快捷键";
@@ -33,7 +33,7 @@
 "saveFavorite" = "保存到收藏夹";
 "nameField" = "收藏显示名称";
 "nameTip" = "名称只用于显示和搜索，不改变粘贴内容。";
-"newGroupField" = "新分组名称";
+"newGroupField" = "分组名称";
 "createAndAdd" = "创建并加入";
 "moreActions" = "更多操作";
 
@@ -89,9 +89,9 @@
 "clearFavoritesOne" = "移除 1 条收藏？";
 "clearFavoritesMany" = "移除全部 %ld 条收藏？";
 "clearHistoryDetail" = "包括当前筛选外的记录。保留置顶、收藏和系统剪贴板中的内容。";
-"clearFavoritesDetail" = "会清空所有分组的收藏，移除名称和快捷键。置顶保留，内容仍在本次历史中。";
+"clearFavoritesDetail" = "移除全部收藏标记、名称、分组关系和快捷键。保留空组和置顶。";
 "clearHistoryTip" = "清空普通历史，保留置顶和收藏";
-"clearFavoritesTip" = "清空所有收藏分组，保留置顶";
+"clearFavoritesTip" = "移除所有收藏，保留置顶和空组";
 
 /* Preferences and menus */
 "settings" = "设置";
@@ -214,3 +214,28 @@
 "dev" = "开发";
 "mailText" = "周四下午三点，一起看旅行样片。";
 "mail" = "邮件";
+
+/* Favorite groups */
+"groupsButton" = "分组";
+"groupManager" = "管理收藏分组";
+"createGroup" = "新建分组";
+"create" = "创建";
+"renameGroup" = "重命名分组";
+"renameNamedGroup" = "重命名分组「%@」";
+"viewGroup" = "查看分组「%@」";
+"deleteGroup" = "删除分组";
+"deleteGroupTitle" = "删除分组「%@」？";
+"deleteGroupDetail" = "仅删除这个分组。所有收藏、置顶、名称、快捷键和其他分组都会保留。";
+"duplicateGroup" = "已有同名分组，请换个名称。";
+"missingGroupItem" = "这条记录已不在历史中。";
+"noGroups" = "还没有分组";
+"createGroupHint" = "先新建分组，再从记录的「…」菜单添加收藏。";
+"groupSafety" = "点组名查看内容。清空或删除分组不会删除收藏。";
+"emptyGroup" = "这个分组是空的";
+"emptyGroupHint" = "在收藏的「… → 选择所属分组」中勾选本组即可加入。";
+"removeFromGroup" = "仅移出当前分组";
+"clearGroup" = "清空本组";
+"clearGroupTitle" = "清空分组「%@」？";
+"clearGroupOne" = "将 1 条收藏移出本组。保留空组、收藏和其他分组关系。";
+"clearGroupMany" = "将 %ld 条收藏移出本组，包括搜索结果之外的条目。保留空组、收藏和其他分组关系。";
+"clearGroupTip" = "只移出本组的条目，保留收藏和分组";

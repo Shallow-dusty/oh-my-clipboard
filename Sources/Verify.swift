@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor func verify(_ out: URL) throws {
   try verifyLocalization()
+  try verifyGroups(out)
   try verifyAudit(out)
   try verifyPanelControls(out)
   try verifyScreenshots(out)
@@ -16,7 +17,7 @@ import SwiftUI
   precondition(tour.selected == tour.dial[4]?.id)
   tour.switchTo(.list)
   precondition(tour.scope == "图片" && tour.found.count == 4)
-  tour.toggleFolder(coast!, "预览")
+  precondition(tour.createGroup("预览", adding: coast!))
   precondition(!FileManager.default.fileExists(atPath: tour.file.path))
   print("PASS sample isolation and image filter across views")
   precondition(Shelf.piTitle("π - example"))
@@ -112,8 +113,8 @@ import SwiftUI
   precondition(snap.put(pb))
   precondition(Clip.read(pb, from: "截屏", bundle: "test")?.png == png)
   s.record(snap)
-  s.toggleFolder(snap.id, "色彩")
-  s.toggleFolder(snap.id, "插图")
+  precondition(s.createGroup("色彩", adding: snap.id))
+  precondition(s.createGroup("插图", adding: snap.id))
   precondition(s.groups.count == 2)
   s.scope = "插图"
   precondition(s.found.count == 1)
@@ -200,7 +201,7 @@ import SwiftUI
       let saved = Shelf(path)
       saved.query = "构建反馈"
       precondition(saved.found.count == 1 && saved.found[0].text == "Build complete · 0 errors")
-      s.toggleFolder(id, "开发")
+      precondition(s.createGroup("开发", adding: id))
       s.selected = s.found[0].id
       s.move(3)
       precondition(s.selected == s.found[3].id)

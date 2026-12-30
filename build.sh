@@ -29,8 +29,8 @@ cat >"$app/Contents/Info.plist" <<'XML'
 <key>CFBundleDisplayName</key><string>OhMyClipboard</string>
 <key>CFBundleIdentifier</key><string>local.quickpaste.glass</string>
 <key>CFBundleExecutable</key><string>OhMyClipboard</string>
-<key>CFBundleVersion</key><string>15</string>
-<key>CFBundleShortVersionString</key><string>0.6.0</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>0.7.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>

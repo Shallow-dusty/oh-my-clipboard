@@ -86,7 +86,11 @@ struct OhMyClipboardRoot: View {
         }
       }
       .overlay {
-        if let request = shelf.pendingClear {
+        if let name = shelf.pendingGroupDeletion {
+          RemovalConfirmation(
+            shelf: shelf, title: tr(.deleteGroupTitle, name), detail: tr(.deleteGroupDetail),
+            action: tr(.deleteGroup))
+        } else if let request = shelf.pendingClear {
           RemovalConfirmation(
             shelf: shelf, title: request.title, detail: request.detail,
             action: request.kind.label

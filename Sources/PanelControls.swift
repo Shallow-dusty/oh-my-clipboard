@@ -126,28 +126,67 @@ final class GripView: NSView {
   }
 }
 
-enum ClearKind {
+enum ClearKind: Equatable {
   case history, favorites
-  @MainActor var label: String { tr(self == .history ? .clearHistory : .clearFavorites) }
+  case group(String)
+
+  @MainActor var label: String {
+    switch self {
+    case .history: tr(.clearHistory)
+    case .favorites: tr(.clearFavorites)
+    case .group: tr(.clearGroup)
+    }
+  }
+  @MainActor var help: String {
+    switch self {
+    case .history: tr(.clearHistoryTip)
+    case .favorites: tr(.clearFavoritesTip)
+    case .group: tr(.clearGroupTip)
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .history: "trash"
+    case .favorites: "bookmark.slash"
+    case .group: "folder.badge.minus"
+    }
+  }
 }
 struct ClearRequest {
   let kind: ClearKind
   let ids: Set<UUID>
   let through: UInt64
   @MainActor var title: String {
-    if ids.count == 1 { return tr(kind == .history ? .clearHistoryOne : .clearFavoritesOne) }
-    return tr(kind == .history ? .clearHistoryMany : .clearFavoritesMany, ids.count)
+    switch kind {
+    case .history: ids.count == 1 ? tr(.clearHistoryOne) : tr(.clearHistoryMany, ids.count)
+    case .favorites: ids.count == 1 ? tr(.clearFavoritesOne) : tr(.clearFavoritesMany, ids.count)
+    case .group(let name): tr(.clearGroupTitle, name)
+    }
   }
   @MainActor var detail: String {
-    tr(kind == .history ? .clearHistoryDetail : .clearFavoritesDetail)
+    switch kind {
+    case .history: tr(.clearHistoryDetail)
+    case .favorites: tr(.clearFavoritesDetail)
+    case .group: ids.count == 1 ? tr(.clearGroupOne) : tr(.clearGroupMany, ids.count)
+    }
   }
 }
+
 extension Shelf {
-  var clearKind: ClearKind { scope == "收藏" || groups.contains(scope) ? .favorites : .history }
+  var clearKind: ClearKind {
+    if scope == "收藏" { return .favorites }
+    // An unrecognized/stale scope must never authorize a global operation.
+    return base.contains(scope) ? .history : .group(scope)
+  }
   func eligible(_ item: Clip, for kind: ClearKind) -> Bool {
-    kind == .history ? !item.kept : item.starred
+    switch kind {
+    case .history: !item.kept
+    case .favorites: item.starred
+    case .group(let name): item.starred && item.folders.contains(name)
+    }
   }
   func askClear(_ kind: ClearKind) {
+    guard kind == clearKind, !confirming else { return }
     let ids = Set(items.filter { eligible($0, for: kind) }.map(\.id))
     guard !ids.isEmpty else { return }
     cancelEdits()
@@ -155,7 +194,22 @@ extension Shelf {
   }
   func confirmClear() {
     guard let request = pendingClear else { return }
+    guard request.kind == clearKind else {
+      cancelEdits()
+      return
+    }
     switch request.kind {
+    case .group(let name):
+      guard groups.contains(name),
+        change({ list in
+          for i in list.indices where request.ids.contains(list[i].id) {
+            list[i].folders.removeAll { $0 == name }
+          }
+        })
+      else {
+        pendingClear = nil
+        return
+      }
     case .history:
       // Ordinary items live in memory only. Never rewrite the retained file for this action.
       clearPendingArrivals(through: request.through)
@@ -192,7 +246,7 @@ struct ClearButton: View {
       shelf.askClear(kind)
     } label: {
       HStack(spacing: 4) {
-        Image(systemName: kind == .history ? "trash" : "bookmark.slash")
+        Image(systemName: kind.symbol)
         Text(kind.label)
       }.font(.system(size: 12, weight: .medium)).fixedSize().padding(.horizontal, 6)
         .frame(height: 25)
@@ -203,7 +257,7 @@ struct ClearButton: View {
         .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { over = $0 }
       .opacity(enabled ? 1 : 0.48).disabled(!enabled || shelf.editing)
-      .help(kind == .history ? tr(.clearHistoryTip) : tr(.clearFavoritesTip))
+      .help(kind.help)
       .accessibilityLabel(kind.label)
   }
 }
@@ -215,14 +269,16 @@ struct RemovalConfirmation: View {
   let action: String
   var body: some View {
     ZStack {
-      Color.black.opacity(0.17).contentShape(Rectangle()).onTapGesture { shelf.cancelEdits() }
+      Color.black.opacity(0.17).contentShape(Rectangle()).onTapGesture {
+        shelf.dismissInteraction()
+      }
       VStack(alignment: .leading, spacing: 12) {
         Text(title).font(.headline)
         Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(
           horizontal: false, vertical: true)
         HStack {
           Spacer()
-          Button(tr(.cancel)) { shelf.cancelEdits() }
+          Button(tr(.cancel)) { shelf.dismissInteraction() }
             .overlay {
               if !shelf.confirmSelected {
                 RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2)

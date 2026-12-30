@@ -15,6 +15,8 @@ struct PanelView: View {
     Surface(clear: shelf.clearGlass, theme: shelf.welcome ? .glass : shelf.theme) {
       if shelf.welcome {
         Welcome(shelf: shelf)
+      } else if shelf.managingGroups {
+        GroupManager(shelf: shelf)
       } else {
         VStack(spacing: 0) {
           header
@@ -45,6 +47,11 @@ struct PanelView: View {
     .onChange(of: shelf.query) { _, _ in
       shelf.filter(shelf.scope)
       shelf.preview = nil
+    }
+    .onChange(of: shelf.managingGroups) { _, active in
+      pending?.cancel()
+      hovered = nil
+      if !active { focus = .search }
     }
     .onChange(of: shelf.style) { _, _ in
       pending?.cancel()
@@ -105,6 +112,28 @@ struct PanelView: View {
       GlassSwitcher(shelf: shelf)
     }.padding(.horizontal, 14).padding(.top, 8).frame(height: shelf.reel ? 55 : 59)
   }
+  // AppKit sizes a menu from its title even when the SwiftUI label has a maxWidth.
+  // Measure the displayed prefix only, keeping the full name for menus and accessibility.
+  private var filterLabel: String {
+    if shelf.board && shelf.scope == "收藏" { return tr(.allFavorites) }
+    return Shelf.scopeTitle(shelf.scope)
+  }
+  private var compactFilterLabel: String {
+    let name = filterLabel
+    guard shelf.currentGroup != nil else { return name }
+    let limit: CGFloat = shelf.reel ? 136 : shelf.board ? 92 : 76
+    let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    func fits(_ text: String) -> Bool {
+      (text as NSString).size(withAttributes: [.font: font]).width <= limit
+    }
+    if fits(name) { return name }
+    var short = ""
+    for character in name {
+      guard fits(short + String(character) + "…") else { break }
+      short.append(character)
+    }
+    return short + "…"
+  }
   var filters: some View {
     HStack(spacing: 5) {
       Menu {
@@ -114,6 +143,12 @@ struct PanelView: View {
           } label: {
             Label(Shelf.scopeTitle(s), systemImage: shelf.scope == s ? "checkmark" : "circle")
           }
+        }
+        Divider()
+        Button {
+          shelf.openGroups()
+        } label: {
+          Label(tr(.groupManager), systemImage: "folder.badge.gearshape")
         }
         if !shelf.groups.isEmpty {
           Divider()
@@ -127,17 +162,24 @@ struct PanelView: View {
         }
       } label: {
         HStack(spacing: 4) {
-          Text(
-            shelf.board && shelf.scope == "收藏"
-              ? tr(.allFavorites)
-              : shelf.scope == "最近" ? tr(.allHistory) : Shelf.scopeTitle(shelf.scope)
-          ).lineLimit(1).truncationMode(.tail).frame(maxWidth: 150, alignment: .leading)
+          Text(compactFilterLabel).lineLimit(1)
           Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
         }.font(.system(size: 12, weight: .semibold))
-      }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
+      }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden).help(filterLabel)
+        .accessibilityLabel(filterLabel)
       Text("\(shelf.found.count)").monospacedDigit().font(.system(size: 11)).foregroundStyle(
         .secondary)
-      Spacer()
+      Button {
+        shelf.openGroups()
+      } label: {
+        ViewThatFits(in: .horizontal) {
+          Label(tr(.groupsButton), systemImage: "folder").fixedSize().padding(.horizontal, 7)
+          Image(systemName: "folder").frame(width: 28)
+        }.font(.system(size: 12, weight: .medium)).frame(height: 25)
+      }.buttonStyle(GlassTool(selected: shelf.currentGroup != nil))
+        .help(tr(.groupManager)).accessibilityLabel(tr(.groupManager))
+        .accessibilityIdentifier("groups.manage")
+      Spacer(minLength: 0)
       if shelf.board {
         BoardLayoutControl(shelf: shelf)
         let n = shelf.page(in: shelf.dial)
@@ -149,7 +191,7 @@ struct PanelView: View {
           } label: {
             Image(systemName: "chevron.left")
           }.buttonStyle(GlassTool()).disabled(n == 0).accessibilityLabel(tr(.previousPage))
-          Text("\(n+1) / \(count)").monospacedDigit()
+          Text("\(n+1) / \(count)").monospacedDigit().lineLimit(1).fixedSize()
           Button {
             shelf.turnPage(1)
           } label: {
@@ -188,8 +230,8 @@ struct PanelView: View {
       } else if let id = shelf.addTo {
         TextField(tr(.newGroupField), text: $shelf.folder).textFieldStyle(.roundedBorder).focused(
           $focus, equals: .edit
-        ).onSubmit { shelf.toggleFolder(id, shelf.folder) }
-        Button(tr(.createAndAdd)) { shelf.toggleFolder(id, shelf.folder) }
+        ).onSubmit { shelf.createAndAdd(id) }
+        Button(tr(.createAndAdd)) { shelf.createAndAdd(id) }
       }
       Button(tr(.cancel)) { shelf.cancelEdits() }
     }.padding(.horizontal, 17).frame(height: shelf.reel ? 32 : 36)
@@ -203,17 +245,22 @@ struct PanelView: View {
       Text(
         !shelf.query.isEmpty
           ? tr(.noMatch)
-          : shelf.board
-            ? tr(.emptyFavorites)
-            : shelf.scope != "最近"
-              ? tr(.emptyFilter) : shelf.paused ? tr(.paused) : tr(.emptyHistory)
+          : shelf.currentGroup != nil
+            ? tr(.emptyGroup)
+            : shelf.board
+              ? tr(.emptyFavorites)
+              : shelf.scope != "最近"
+                ? tr(.emptyFilter) : shelf.paused ? tr(.paused) : tr(.emptyHistory)
       ).font(.headline)
-      if !shelf.query.isEmpty || shelf.groups.contains(shelf.scope)
-        || (!shelf.board && shelf.scope != "最近")
-      {
+      if shelf.currentGroup != nil && shelf.query.isEmpty {
+        Text(tr(.emptyGroupHint)).font(.callout).foregroundStyle(.secondary)
+          .multilineTextAlignment(.center).padding(.horizontal, 14)
+        Button(tr(.allFavorites)) { shelf.filter("收藏") }.foregroundStyle(.tint)
+      } else if !shelf.query.isEmpty || (!shelf.board && shelf.scope != "最近") {
         Button(tr(.clearFilter)) {
+          let group = shelf.currentGroup
           shelf.query = ""
-          shelf.filter(shelf.board ? "收藏" : "最近")
+          shelf.filter(group ?? (shelf.board ? "收藏" : "最近"))
         }.foregroundStyle(.tint)
       } else if shelf.board {
         Text(tr(.favoriteHint)).foregroundStyle(.secondary)
@@ -242,6 +289,13 @@ struct PanelView: View {
     } label: {
       Label(tr(c.pinned ? .unpin : .pin), systemImage: c.pinned ? "pin.slash" : "pin")
     }
+    if let group = shelf.currentGroup, c.folders.contains(group) {
+      Button {
+        shelf.setMembership(c.id, in: group, included: false)
+      } label: {
+        Label(tr(.removeFromGroup), systemImage: "folder.badge.minus")
+      }
+    }
     Button {
       shelf.requestFavorite(c.id)
     } label: {
@@ -262,7 +316,7 @@ struct PanelView: View {
             isOn: Binding(
               get: { c.folders.contains(group) },
               set: { enabled in
-                if enabled != c.folders.contains(group) { shelf.toggleFolder(c.id, group) }
+                shelf.setMembership(c.id, in: group, included: enabled)
               }))
         }
         Divider()
@@ -272,6 +326,11 @@ struct PanelView: View {
         shelf.addTo = c.id
       } label: {
         Label(tr(.newGroup), systemImage: "folder.badge.plus")
+      }
+      Button {
+        shelf.openGroups()
+      } label: {
+        Label(tr(.groupManager), systemImage: "folder.badge.gearshape")
       }
     } label: {
       Label(tr(c.starred ? .manageGroups : .favoriteAndGroup), systemImage: "folder")

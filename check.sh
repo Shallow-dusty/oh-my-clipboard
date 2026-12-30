@@ -14,7 +14,7 @@ fi
 flags=(-whole-module-optimization -Onone -swift-version 6 -warnings-as-errors -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache")
 swiftc "${flags[@]}" -DSELF_TEST Sources/*.swift Sources/Themes/*.swift -o build/SourceChecks
 build/SourceChecks --self-test "$PWD/private" "$@"
-swiftc "${flags[@]}" -parse-as-library Sources/{Localization,Clippings,Storage,Media,Panel,Surface,Samples,PanelControls,GlassControls,FilmStrip,ItemActions}.swift Sources/Themes/*.swift Checks/Click.swift Checks/Optics.swift -o build/Click
+swiftc "${flags[@]}" -parse-as-library Sources/{Localization,Clippings,Groups,Storage,Media,Panel,Surface,Samples,PanelControls,GlassControls,FilmStrip,ItemActions}.swift Sources/Themes/*.swift Checks/Click.swift Checks/Optics.swift -o build/Click
 language=system
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == --language ]]; then language="${2:?Expected en, zh-Hans or system}"; shift; fi

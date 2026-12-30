@@ -393,7 +393,7 @@ final class QuickWindow: NSPanel {
         if self.shelf.welcome {
           self.quit()
         } else if self.shelf.editing || self.shelf.preview != nil {
-          self.shelf.cancelEdits()
+          self.shelf.dismissInteraction()
         } else if !self.shelf.query.isEmpty {
           self.shelf.query = ""
         } else {
@@ -409,7 +409,7 @@ final class QuickWindow: NSPanel {
           if self.shelf.confirmSelected {
             self.shelf.confirmAction()
           } else {
-            self.shelf.cancelEdits()
+            self.shelf.dismissInteraction()
           }
         }
         return true

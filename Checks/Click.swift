@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+private final class GroupTestPanel: NSPanel {
+  override var canBecomeKey: Bool { false }
+  override var canBecomeMain: Bool { false }
+}
+
 // The event target is a nonactivating, transparent test panel in this process.
 // No general clipboard access, assistive permission, system key or foreground switch.
 @main @MainActor enum CheckQuickPress {
@@ -140,6 +145,89 @@ import SwiftUI
         }
       }
     }
+    // Exercise the real group controls without activating a window or typing into the user's app.
+    let library = Shelf(
+      FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        .appendingPathComponent("test.plist"), deferRead: true)
+    library.sample = true
+    let saved = Clip(
+      text: "Saved", alias: "QA", origin: "Test", dialSlot: 3, starred: true, pinned: true)
+    library.items = [saved]
+    library.switchTo(.board)
+    var accidentalPastes = 0
+    library.onPaste = { _, _ in accidentalPastes += 1 }
+    let groupHost = NSHostingView(rootView: OhMyClipboardRoot(shelf: library))
+    let box = NSRect(origin: .zero, size: ClipStyle.board.size)
+    let groupWindow = GroupTestPanel(
+      contentRect: box, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+      defer: false)
+    groupWindow.alphaValue = 0
+    groupWindow.isReleasedWhenClosed = false
+    groupWindow.setFrameOrigin(NSPoint(x: -23000, y: -23000))
+    groupWindow.contentView = groupHost
+    groupHost.frame = box
+    groupWindow.orderBack(nil)
+    groupWindow.displayIfNeeded()
+    defer {
+      groupWindow.orderOut(nil)
+      groupWindow.close()
+    }
+    func tap(_ x: CGFloat, _ y: CGFloat) {
+      deliverClick(NSPoint(x: x, y: box.height - y), to: groupWindow, settle: 0.25)
+    }
+    func checkControl(_ value: Bool, _ name: String) {
+      if !value {
+        print("CHECK group", name)
+        misses += 1
+      } else {
+        print("PASS group", name)
+      }
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    tap(Interface.shared.language == .english ? 170 : 143, 78)
+    checkControl(library.managingGroups, "entry from favorites without any existing groups")
+    tap(414, 32)
+    checkControl(library.groupEdit == .create, "new group button")
+    library.folder = "QA"
+    RunLoop.main.run(until: Date().addingTimeInterval(0.16))
+    tap(504, 79)
+    checkControl(library.groups == ["QA"] && library.groupEdit == nil, "save an empty group")
+    tap(480, 85)
+    checkControl(
+      library.groupEdit == .rename("QA") && library.folder == "QA", "edit loads current name")
+    library.folder = "Travel"
+    RunLoop.main.run(until: Date().addingTimeInterval(0.16))
+    tap(504, 79)
+    checkControl(library.groups == ["Travel"], "rename and save")
+    library.setMembership(saved.id, in: "Travel", included: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    tap(85, 85)
+    checkControl(
+      !library.managingGroups && library.scope == "Travel" && library.found.count == 1,
+      "row opens group filter")
+    tap(500, 78)
+    checkControl(library.pendingClear?.kind == .group("Travel"), "clear opens scoped confirmation")
+    library.confirmAction()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+    checkControl(
+      library.groups == ["Travel"] && library.items.first?.starred == true && library.found.isEmpty,
+      "clear leaves empty group")
+    tap(500, 78)
+    checkControl(library.pendingClear == nil, "empty group cannot clear all favorites")
+    library.setMembership(saved.id, in: "Travel", included: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+    tap(122, 78)
+    checkControl(library.managingGroups, "manager reopens in filtered view")
+    tap(513, 85)
+    checkControl(library.pendingGroupDeletion == "Travel", "trash asks before deleting")
+    library.confirmAction()
+    checkControl(
+      library.groups.isEmpty && library.items.count == 1 && library.items.first?.dialSlot == 3
+        && library.items.first?.alias == "QA" && library.items.first?.pinned == true
+        && library.items.first?.starred == true,
+      "deleting a nonempty group retains favorite and metadata")
+    checkControl(accidentalPastes == 0 && !groupWindow.canBecomeKey, "no paste or keyboard focus")
+
     // Sample every slot, not just a single point in the view.
     let wheel = Shelf(
       FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

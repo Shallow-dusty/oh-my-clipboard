@@ -11,7 +11,7 @@
 "nameFavorite" = "Name Favorite…";
 "renameFavorite" = "Rename Favorite…";
 "favoriteAndGroup" = "Save to a Favorites Group";
-"manageGroups" = "Manage Favorite Groups";
+"manageGroups" = "Choose Groups";
 "multiGroup" = "Uncheck a group to remove the item from it";
 "newGroup" = "Add to New Group…";
 "assignShortcut" = "Assign Favorites Shortcut";
@@ -33,7 +33,7 @@
 "saveFavorite" = "Save to Favorites";
 "nameField" = "Name shown in Favorites";
 "nameTip" = "The name is for display and search only. The pasted content stays the same.";
-"newGroupField" = "New group name";
+"newGroupField" = "Group name";
 "createAndAdd" = "Create and Add";
 "moreActions" = "More Actions";
 
@@ -89,9 +89,9 @@
 "clearFavoritesOne" = "Remove 1 favorite?";
 "clearFavoritesMany" = "Remove all %ld favorites?";
 "clearHistoryDetail" = "Includes items outside the current filter. Pinned items, favorites, and the system clipboard are unchanged.";
-"clearFavoritesDetail" = "Clears Favorites across all groups, including names and shortcuts. Items stay in history and keep their pin status.";
+"clearFavoritesDetail" = "Remove all favorites, names, memberships, and shortcuts. Keep empty groups and pins.";
 "clearHistoryTip" = "Clear history except pinned items and favorites";
-"clearFavoritesTip" = "Clear all favorites and groups. Keep pinned items.";
+"clearFavoritesTip" = "Remove all favorites. Keep pins and empty groups.";
 
 /* Preferences and menus */
 "settings" = "Settings";
@@ -214,3 +214,28 @@
 "dev" = "Code";
 "mailText" = "Review the travel photos on Thursday at 3 PM.";
 "mail" = "Mail";
+
+/* Favorite groups */
+"groupsButton" = "Groups";
+"groupManager" = "Manage Groups";
+"createGroup" = "New Group";
+"create" = "Create";
+"renameGroup" = "Rename Group";
+"renameNamedGroup" = "Rename “%@”";
+"viewGroup" = "Open “%@”";
+"deleteGroup" = "Delete Group";
+"deleteGroupTitle" = "Delete the group “%@”?";
+"deleteGroupDetail" = "Only the group is deleted. Favorites, pins, names, shortcuts, and other groups are preserved.";
+"duplicateGroup" = "A group with this name already exists.";
+"missingGroupItem" = "This item is no longer in history.";
+"noGroups" = "No groups yet";
+"createGroupHint" = "Create a group, then use the … menu on an item to add it.";
+"groupSafety" = "Click a group to view it. Clearing or deleting it keeps your favorites.";
+"emptyGroup" = "This group is empty";
+"emptyGroupHint" = "Use … → Choose Groups on a favorite to add it here.";
+"removeFromGroup" = "Remove from This Group";
+"clearGroup" = "Clear Group";
+"clearGroupTitle" = "Clear the group “%@”?";
+"clearGroupOne" = "Remove 1 item from this group. The group, favorite, and other memberships stay intact.";
+"clearGroupMany" = "Remove all %ld items from this group, including those outside the search results. Keep the group, favorites, and other memberships.";
+"clearGroupTip" = "Empty only this group. Keep the group and all favorites.";

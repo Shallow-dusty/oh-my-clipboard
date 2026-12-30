@@ -52,6 +52,12 @@ enum CopyKey: String, CaseIterable {
   case emptyFilter, paused, emptyHistory, clearFilter, favoriteHint, copyHint, image, now
   case minutes, hours, select, paste, copy, pause, start, resume, pasteTip, moveTip, moveLabel
 
+  // Favorite groups
+  case groupsButton, groupManager, createGroup, create, renameGroup, renameNamedGroup, viewGroup,
+    deleteGroup, deleteGroupTitle, deleteGroupDetail, duplicateGroup, missingGroupItem, noGroups,
+    createGroupHint, groupSafety, emptyGroup, emptyGroupHint, removeFromGroup, clearGroup,
+    clearGroupTitle, clearGroupOne, clearGroupMany, clearGroupTip
+
   // Clearing
   case clearHistory, clearFavorites, clearHistoryOne, clearHistoryMany, clearFavoritesOne
   case clearFavoritesMany, clearHistoryDetail, clearFavoritesDetail, clearHistoryTip

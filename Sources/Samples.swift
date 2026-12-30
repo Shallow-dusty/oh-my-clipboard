@@ -80,11 +80,12 @@ private enum SamplePhotos {
           folders: [tr(.journey)])
       ),
     ]
-    items = rows.compactMap { age, item in
+    let examples: [Clip] = rows.compactMap { age, item in
       guard var clip = item else { return nil }
       clip.when = Date().addingTimeInterval(-Double(age))
       return clip
     }
+    load(FavoriteLibrary(examples))
     selected = items.first?.id
     query = ""
     scope = "最近"

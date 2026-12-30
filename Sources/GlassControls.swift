@@ -271,7 +271,7 @@ struct RecordTile: View {
   }
 }
 
-private struct GlassTile: View {
+struct GlassTile: View {
   var selected: Bool
   var radius: CGFloat
   var row = false

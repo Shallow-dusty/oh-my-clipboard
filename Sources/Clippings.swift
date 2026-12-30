@@ -151,6 +151,11 @@ extension Clip {
   }
   func confirmAction() {
     confirmSelected = false
+    if let name = pendingGroupDeletion {
+      pendingGroupDeletion = nil
+      deleteGroup(name)
+      return
+    }
     if pendingClear != nil {
       confirmClear()
       return
@@ -172,9 +177,15 @@ extension Clip {
   var onQuit: (() -> Void)?
   var onLive: (() -> Void)?
   var onReveal: ((Clip?) -> Void)?
-  var editing: Bool { naming != nil || addTo != nil || prompt != nil || confirming }
+  var editing: Bool {
+    managingGroups || naming != nil || addTo != nil || prompt != nil || confirming
+  }
   func cancelEdits() {
     confirmSelected = false
+    managingGroups = false
+    groupEdit = nil
+    pendingGroupDeletion = nil
+    folder = ""
     confirmUnstar = nil
     naming = nil
     addTo = nil
@@ -245,6 +256,9 @@ extension Clip {
   @Published var message = ""
   @Published var folder = ""
   @Published var addTo: UUID?
+  @Published var managingGroups = false
+  @Published var groupEdit: GroupEdit?
+  @Published var pendingGroupDeletion: String?
   @Published var preview: UUID?
   var onLanguageChange: ((AppLanguage) -> Void)?
   var onPaste: ((Clip, Bool) -> Void)?
@@ -252,7 +266,8 @@ extension Clip {
   let file: URL
   var failed = false
   // The old reserved key keeps existing user folders called “置顶” addressable.
-  static let pinnedScope = "固定"
+  nonisolated static let pinnedScope = "固定"
+  nonisolated static let builtInScopes = ["最近", "图片", "链接", pinnedScope, "收藏"]
   static func scopeTitle(_ key: String) -> String {
     switch key {
     case pinnedScope: return tr(.pinned)
@@ -269,8 +284,8 @@ extension Clip {
         ? tr(.namedGroup, key) : key
     }
   }
-  var base = ["最近", "图片", "链接", Shelf.pinnedScope, "收藏"]
-  var groups: [String] { Array(Set(items.flatMap(\.folders))).sorted() }
+  var base: [String] { Self.builtInScopes }
+  @Published private(set) var groups: [String] = []
   var found: [Clip] {
     let candidates = items.filter { item in
       let match: Bool
@@ -300,13 +315,14 @@ extension Clip {
       load(Favorites.io.sync { try? Favorites.read(url) })
     }
   }
-  func load(_ records: [Clip]?) {
+  func load(_ records: FavoriteLibrary?) {
     guard let records else {
       failed = true
       message = tr(.readFailed)
       return
     }
-    items = records
+    items = records.clips
+    groups = records.groups.sorted()
   }
   // Only the relative order of events in this process matters. The stored array
   // already has the right order after a restart, even if the system clock changed.
@@ -365,7 +381,10 @@ extension Clip {
       return count <= 100 && used <= 72 * 1024 * 1024
     }
   }
-  @discardableResult func change(_ action: (inout [Clip]) -> Void) -> Bool {
+  @discardableResult func change(
+    catalog: [String]? = nil, renaming: (from: String, to: String)? = nil,
+    _ action: (inout [Clip]) -> Void
+  ) -> Bool {
     var next = items
     action(&next)
     for i in next.indices where !next[i].starred { next[i].dialSlot = nil }
@@ -378,9 +397,10 @@ extension Clip {
       message = tr(.readOnly)
       return false
     }
+    let library = FavoriteLibrary(retained, groups: catalog ?? groups)
     if !sample {
       unsaved = false
-      writer.submit(retained) { [weak self] in
+      writer.submit(library) { [weak self] in
         self?.unsaved = true
         self?.message = tr(.saveFailed)
       }
@@ -388,6 +408,12 @@ extension Clip {
     let limited = bounded(next)
     if limited.count < items.count { Thumbnails.shared.purge() }
     items = limited
+    if groups != library.groups { groups = library.groups }
+    if let renaming {
+      if scope == renaming.from { scope = renaming.to }
+      if historyScope == renaming.from { historyScope = renaming.to }
+    }
+    if !(base + groups).contains(historyScope) { historyScope = "最近" }
     if !(base + groups).contains(scope) { scope = board ? "收藏" : "最近" }
     reconcileSelection()
     message = ""
@@ -395,25 +421,6 @@ extension Clip {
   }
   func edit(_ id: UUID, _ action: (inout Clip) -> Void) {
     change { list in if let idx = list.firstIndex(where: { $0.id == id }) { action(&list[idx]) } }
-  }
-  func toggleFolder(_ id: UUID, _ group: String) {
-    let g = group.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !base.contains(g), !g.isEmpty, g.count <= 32 else {
-      message = tr(.groupError)
-      return
-    }
-    edit(id) { x in
-      if x.folders.contains(g) {
-        x.folders.removeAll { $0 == g }
-      } else {
-        x.starred = true
-        x.folders.append(g)
-      }
-    }
-    if message.isEmpty {
-      folder = ""
-      addTo = nil
-    }
   }
   static func piTitle(_ title: String?) -> Bool {
     guard let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }

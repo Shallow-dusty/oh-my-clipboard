@@ -43,7 +43,27 @@ If the menu bar icon is hidden, reopen the app from Finder or Launchpad to acces
 
 Hover over a row to see the pin, bookmark, and **…** menu. Active pins and bookmarks remain visible. The menu lets you name a favorite, add it to multiple groups, assign a shortcut, or delete it. A display name never changes the content that gets pasted.
 
-**Clear History** removes ordinary items across all filters. It keeps pinned items, favorites, and the system clipboard. **Clear Favorites** removes favorite names, group memberships, and assigned shortcuts across all groups. Pins remain. The confirmation defaults to Cancel. Use Tab to switch buttons, then Return or Space to confirm.
+## Favorite groups
+
+Click **Groups** below the search field. Create an empty group, click the pencil to rename a group, or click the trash icon to delete it. Click a group name to open it. The count shows how many favorites belong to that group.
+
+<p align="center">
+  <img src="docs/images/en-groups.png" width="46%" alt="Manage Groups with item counts and rename and delete controls">
+  <img src="docs/images/en-group-clear.png" width="46%" alt="Clear Group confirmation for Landscapes">
+</p>
+
+Use **… → Choose Groups** on a favorite to check one or more groups. For an ordinary item, **Save to a Favorites Group** also adds it to Favorites. **Remove from This Group** keeps the favorite and its other memberships. Empty groups remain available until you delete them.
+
+Group names can contain 1–32 characters. A duplicate name never merges groups. Press Esc to cancel an edit.
+
+| Action | What changes |
+|---|---|
+| Clear Group | Removes members of this group at the time the confirmation opened, even outside the search results. Keeps the empty group, all favorites, pins, names, shortcuts, and other memberships. |
+| Delete Group | Removes only the group and its memberships. Keeps all favorites. |
+| Clear Favorites | From All Favorites, removes favorites, names, memberships, and assigned shortcuts across all groups. Pins and empty groups remain. |
+| Clear History | Removes ordinary items across all filters. Keeps pinned items, favorites, and the system clipboard. |
+
+The confirmation defaults to Cancel. Use Tab to switch buttons, then Return or Space to confirm.
 
 ## Themes and layouts
 
@@ -53,7 +73,7 @@ Choose **Glass**, **Ticket**, or **Darkroom** under **Panel Theme**. All three u
   <img src="docs/images/en-film.png" width="560" alt="Filmstrip with four landscape images, each at its original aspect ratio">
 </p>
 
-In Favorites, choose Grid or Wheel next to **Clear Favorites**. Grid runs left to right. Wheel starts at the top and runs clockwise. Both use the same ⌘1–9 positions. **Assign Favorites Shortcut** reserves a position on the first page of Favorites. Reassigning a shortcut keeps the previous favorite.
+In Favorites, choose Grid or Wheel in the filter bar. Grid runs left to right. Wheel starts at the top and runs clockwise. Both use the same ⌘1–9 positions. **Assign Favorites Shortcut** reserves a position on the first page of Favorites. Reassigning a shortcut keeps the previous favorite.
 
 ## Screenshots
 
@@ -68,7 +88,7 @@ The app identifies screenshots using the PNG EXIF comment `Screenshot`. A tool t
 - The default action is Copy. **Paste on Click** requires macOS permission. On macOS 27.3 and later you can [limit control to selected apps](https://support.apple.com/en-us/149699). Before pasting, the app rechecks the process, window, and clipboard version. It never submits the input.
 - **Paste Images into Pi with ⌃V in Ghostty** checks the default Pi window title. Custom titles, splits, and multiplexers can affect detection. Multiline text is copied only in recognized terminals.
 - History is sampled about every 0.2 seconds. Copies replaced between checks can be missed. Ordinary history lives in memory, up to 100 items or 72 MiB. Text is limited to 512 KiB per item and PNG images to 12 MiB after conversion.
-- Pins and favorites share a 256 MiB limit. They are stored **unencrypted** in `~/Library/Application Support/QuickPaste-Glass/favorites.plist`, with owner-only permissions and backup exclusion. Quit before making a manual backup.
+- Pins and favorites share a 256 MiB limit. They are stored **unencrypted** in `~/Library/Application Support/QuickPaste-Glass/favorites.plist`, with owner-only permissions and backup exclusion. Version 0.7.0 reads older files and saves the group catalog and items together on the first edit. Earlier versions cannot read the new format. Quit and back up the original file before upgrading if you plan to downgrade.
 - The app does not upload content or add a login item. It filters known password managers and items marked as sensitive, temporary, or remote. Plain text can still contain secrets. Pause History before copying sensitive material. The system’s own clipboard history is managed separately.
 
 ## Checks

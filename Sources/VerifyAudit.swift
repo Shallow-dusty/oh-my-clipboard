@@ -209,6 +209,20 @@ import ImageIO
       charactersIgnoringModifiers: value, isARepeat: false, keyCode: code)!
     return driver.panel.handle?(event) == true
   }
+  model.openGroups()
+  model.beginGroupEdit(.create)
+  precondition(key(53) && model.groupEdit == nil && model.managingGroups)
+  precondition(model.createGroup("Team"))
+  model.beginGroupEdit(.rename("Team"))
+  model.folder = "Draft"
+  precondition(key(53) && model.groups.contains("Team") && !model.groups.contains("Draft"))
+  model.askDeleteGroup("Team")
+  precondition(
+    key(36) && model.groups.contains("Team") && model.managingGroups && !model.confirming)
+  model.askDeleteGroup("Team")
+  precondition(key(48) && key(36) && !model.groups.contains("Team") && model.managingGroups)
+  precondition(key(53) && !model.managingGroups && pastes == 0)
+  print("PASS group editor Escape, cancel by default, Tab and Return to delete, no paste")
   for theme in PasteTheme.allCases {
     model.chooseTheme(theme)
     model.filter(Shelf.pinnedScope)
