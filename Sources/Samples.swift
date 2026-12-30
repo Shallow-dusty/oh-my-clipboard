@@ -41,39 +41,43 @@ private enum SamplePhotos {
     func photo(_ key: String, _ name: String, favorite: Bool = true) -> Clip? {
       guard let png = SamplePhotos.load(key) else { return nil }
       return Clip(
-        png: png, alias: name, origin: "截屏", starred: favorite, folders: favorite ? ["风景"] : [])
+        png: png, alias: name, origin: "截屏", starred: favorite,
+        folders: favorite ? [tr(.scenery)] : [])
     }
     let rows: [(Int, Clip?)] = [
       (
         7400,
         Clip(
-          bundleID: "com.apple.mobilenotes", text: "等第一班电车经过海边，再按快门。", origin: "备忘录", starred: true,
-          pinned: true, folders: ["旅途"])
+          bundleID: "com.apple.mobilenotes", text: tr(.noteText), origin: tr(.notes), starred: true,
+          pinned: true, folders: [tr(.journey)])
       ),
-      (18, photo("coast", "海岸列车")),
-      (76, Clip(bundleID: "com.apple.Maps", text: "七里滨海岸 · 神奈川县镰仓市", origin: "地图")),
-      (123, photo("alp", "雪山初照")),
-      (298, Clip(text: "#347D91", origin: "数码测色计", starred: true, folders: ["色彩"])),
-      (460, photo("hills", "金色山丘")),
+      (18, photo("coast", tr(.train))),
+      (76, Clip(bundleID: "com.apple.Maps", text: tr(.mapText), origin: tr(.maps))),
+      (123, photo("alp", tr(.peak))),
+      (298, Clip(text: "#347D91", origin: tr(.colorMeter), starred: true, folders: [tr(.colors)])),
+      (460, photo("hills", tr(.hills))),
       (
         560,
         Clip(
           bundleID: "com.apple.Safari", text: "https://developer.apple.com/design/",
-          alias: "Apple Design", origin: "Safari", starred: true, folders: ["设计"])
+          alias: "Apple Design", origin: "Safari", starred: true, folders: [tr(.design)])
       ),
-      (900, photo("falls", "林间瀑布")),
-      (1200, Clip(bundleID: "com.apple.Terminal", text: "git log --oneline -8", origin: "终端")),
+      (900, photo("falls", tr(.falls))),
+      (
+        1200,
+        Clip(bundleID: "com.apple.Terminal", text: "git log --oneline -8", origin: tr(.terminal))
+      ),
       (
         1850,
         Clip(
           bundleID: "com.apple.dt.Xcode", text: "let iso = 100", origin: "Xcode", starred: true,
-          folders: ["开发"])
+          folders: [tr(.dev)])
       ),
       (
         3120,
         Clip(
-          bundleID: "com.apple.mail", text: "周四下午三点，一起看旅行样片。", origin: "邮件", starred: true,
-          folders: ["旅途"])
+          bundleID: "com.apple.mail", text: tr(.mailText), origin: tr(.mail), starred: true,
+          folders: [tr(.journey)])
       ),
     ]
     items = rows.compactMap { age, item in

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor func verify(_ out: URL) throws {
+  try verifyLocalization()
   try verifyAudit(out)
   try verifyPanelControls(out)
   try verifyScreenshots(out)

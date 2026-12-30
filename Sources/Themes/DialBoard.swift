@@ -21,7 +21,7 @@ private struct Spoke: Shape {
 enum BoardLayout: String, CaseIterable, Identifiable {
   case grid, wheel
   var id: String { rawValue }
-  var label: String { self == .grid ? "九宫格" : "转盘" }
+  @MainActor var label: String { tr(self == .grid ? .grid : .wheel) }
   var symbol: String { self == .grid ? "square.grid.3x3" : "dial.medium" }
   static func restored(_ raw: String?, legacyTheme: String?) -> BoardLayout {
     raw.flatMap(Self.init(rawValue:)) ?? (legacyTheme == "转盘" ? .wheel : .grid)
@@ -43,7 +43,7 @@ struct BoardLayoutControl: View {
           .help(layout.label).accessibilityLabel(layout.label)
           .accessibilityAddTraits(on ? .isSelected : [])
       }
-    }.accessibilityElement(children: .contain).accessibilityLabel("收藏夹布局")
+    }.accessibilityElement(children: .contain).accessibilityLabel(tr(.favoritesLayout))
   }
 }
 
@@ -122,10 +122,10 @@ struct DialBoardView<Actions: View>: View {
       } label: {
         VStack(spacing: 6) {
           Mark(c: c)
-          Text(c.alias ?? c.origin).font(.system(size: 12, weight: .medium)).lineLimit(1)
+          Text(c.alias ?? c.displayOrigin).font(.system(size: 12, weight: .medium)).lineLimit(1)
             .frame(maxWidth: side * 0.36)
         }.contentShape(Rectangle())
-      }.buttonStyle(SoftPress()).accessibilityLabel("取用当前项")
+      }.buttonStyle(SoftPress()).accessibilityLabel(tr(.useCurrent))
       ItemActions(shelf: shelf, clip: c, compact: true) { actions(c) }
     }
     .frame(width: side * 0.47, height: side * 0.47)
@@ -162,7 +162,9 @@ struct DialBoardView<Actions: View>: View {
       HStack {
         Text("⌘\(index+1)").font(.system(size: 14, weight: .semibold, design: .rounded))
           .foregroundStyle(theme == .glass && scheme == .dark ? Color.primary : theme.accent)
-        if c.dialSlot == index + 1 { Image(systemName: "lock.fill").font(.caption).help("已指定快捷位") }
+        if c.dialSlot == index + 1 {
+          Image(systemName: "lock.fill").font(.caption).help(tr(.assigned))
+        }
         Spacer(minLength: 4)
         if !c.folders.isEmpty {
           Label(c.folders.joined(separator: " · "), systemImage: "folder").font(.caption)
@@ -177,7 +179,7 @@ struct DialBoardView<Actions: View>: View {
           if let alias = c.alias { Text(alias).lineLimit(1).font(.headline) }
           Text(c.hint).foregroundStyle(.secondary).font(.caption).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-      }.buttonStyle(SoftPress()).accessibilityLabel("取用 " + c.title)
+      }.buttonStyle(SoftPress()).accessibilityLabel(tr(.useItem, c.title))
     }.padding(13)
       .background { RecordTile(clip: c, selected: true, radius: 16) }
       .contextMenu { actions(c) }

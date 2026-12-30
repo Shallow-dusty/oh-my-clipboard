@@ -5,6 +5,9 @@ import SwiftUI
 // No general clipboard access, assistive permission, system key or foreground switch.
 @main @MainActor enum CheckQuickPress {
   static func main() {
+    if let language = CommandLine.arguments.dropFirst().first.flatMap(AppLanguage.init(rawValue:)) {
+      Interface.shared.choice = language
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
     app.finishLaunching()
@@ -18,6 +21,34 @@ import SwiftUI
     var chosen: [UUID] = []
     shelf.onPaste = { c, _ in chosen.append(c.id) }
     var misses = OpticsChecks.run()
+    func deliverClick(_ p: NSPoint, to window: NSWindow, settle: TimeInterval) {
+      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let click = NSEvent.mouseEvent(
+          with: kind, location: p, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 4, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)!
+        app.postEvent(click, atStart: false)
+      }
+      // Drain the actual down/up pair before waiting for the UI to settle.
+      // Pending AppKit events from a previous panel can otherwise consume
+      // most of a fixed delay before this click reaches the new window.
+      let deadline = Date().addingTimeInterval(1.5)
+      var delivered = false
+      while !delivered && Date() < deadline {
+        if let event = app.nextEvent(
+          matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(0.02),
+          inMode: .default, dequeue: true), event.window === window
+        {
+          app.sendEvent(event)
+          delivered = event.type == .leftMouseUp
+        }
+      }
+      if !delivered {
+        print("CHECK undelivered mouse up", p)
+        misses += 1
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(settle))
+    }
     for theme in PasteTheme.allCases {
       shelf.chooseTheme(theme)
       for style in ClipStyle.allCases {
@@ -30,7 +61,6 @@ import SwiftUI
           contentRect: NSRect(origin: .zero, size: style.size),
           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.alphaValue = 0
-        window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -24000, y: -24000))
         window.contentView = view
@@ -39,6 +69,7 @@ import SwiftUI
         window.orderBack(nil)
         defer {
           window.orderOut(nil)
+          window.contentView = nil
           window.close()
         }
         window.displayIfNeeded()
@@ -65,27 +96,7 @@ import SwiftUI
           continue
         }
         print("In-process control", theme, style, type(of: hit))
-        window.ignoresMouseEvents = false
-        func click(_ p: NSPoint) {
-          for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let click = NSEvent.mouseEvent(
-              with: kind, location: p, modifierFlags: [],
-              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-              context: nil, eventNumber: 4, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)!
-            app.postEvent(click, atStart: false)
-          }
-          let until = Date().addingTimeInterval(0.25)
-          while Date() < until {
-            if let event = app.nextEvent(
-              matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default,
-              dequeue: true),
-              event.window === window
-            {
-              app.sendEvent(event)
-            }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-          }
-        }
+        func click(_ p: NSPoint) { deliverClick(p, to: window, settle: 0.22) }
         let pinX: CGFloat
         let bookmarkX: CGFloat
         let y: CGFloat
@@ -168,24 +179,7 @@ import SwiftUI
             layout == .grid
             ? NSPoint(x: Double(95 + i % 3 * 176), y: Double(470 - 145 - i / 3 * 106))
             : NSPoint(x: 166 + 115 * cos(angle), y: 202 - 115 * sin(angle))
-          for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let ev = NSEvent.mouseEvent(
-              with: kind, location: point, modifierFlags: [],
-              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
-              context: nil, eventNumber: 5, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)!
-            app.postEvent(ev, atStart: false)
-          }
-          let end = Date().addingTimeInterval(0.14)
-          while Date() < end {
-            if let e = app.nextEvent(
-              matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default,
-              dequeue: true),
-              e.window === host
-            {
-              app.sendEvent(e)
-            }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-          }
+          deliverClick(point, to: host, settle: 0.14)
           if picked != [String(9 - i)] {
             print("Missed sector", theme, layout, i + 1, picked)
             misses += 1

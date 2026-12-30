@@ -19,8 +19,11 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     super.init(frame: frame)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel("截屏缩略图，打开并标注")
-    setAccessibilityHelp("拖到输入框或访达可导出原图，点右下角可置顶、收藏或另存为")
+    updateLanguage()
+  }
+  func updateLanguage() {
+    setAccessibilityLabel(tr(.thumbnailLabel))
+    setAccessibilityHelp(tr(.thumbnailHelp))
   }
   required init?(coder: NSCoder) { fatalError() }
   override func accessibilityPerformPress() -> Bool {
@@ -151,7 +154,7 @@ final class ThumbnailFace: NSView, NSDraggingSource {
     } catch {
       // Keep the image and file-promise paths available even on a full disk.
       writer = PNGPromise(bytes, when: card.clip.when)
-      owner.onError?("无法创建拖放文件，可用粘贴")
+      owner.onError?(tr(.dragFailed))
     }
     activeWriter = writer
     let item = NSDraggingItem(pasteboardWriter: writer)

@@ -63,6 +63,11 @@ struct FilmTile: View {
   @Environment(\.clipboardTheme) private var theme
 
   @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.itemActionsVisible) private var actionsVisible
+  private var captionWidth: CGFloat {
+    if actionsVisible || clip.pinned { return 53 }
+    return clip.starred ? 75 : FilmLayout.card.width
+  }
   private var enlarged: Bool { hovered && selected && !reduced }
   private var snippet: String {
     let text = clip.text.prefix(160)
@@ -97,12 +102,14 @@ struct FilmTile: View {
       .shadow(color: .black.opacity(enlarged ? 0.16 : 0), radius: 4, y: 2)
       .scaleEffect(enlarged ? FilmLayout.hoverScale : 1)
       .offset(y: enlarged ? -1 : 0)
-      Text(clip.alias ?? clip.origin).lineLimit(1).truncationMode(.tail)
+      Text(clip.alias ?? clip.displayOrigin).lineLimit(1).help(clip.alias ?? clip.displayOrigin)
+        .truncationMode(.tail)
         .font(
           .system(size: 11, weight: selected ? .semibold : .medium, design: theme.secondaryDesign)
         )
         .foregroundStyle(selected && theme != .glass ? theme.accent : Color.primary)
-        .frame(width: 53, height: 15, alignment: .leading)
+        .allowsTightening(true).minimumScaleFactor(0.88)
+        .frame(width: captionWidth, height: 15, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .offset(y: enlarged ? 3 : 0)
     }

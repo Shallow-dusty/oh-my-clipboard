@@ -4,7 +4,13 @@ import Combine
 import SwiftUI
 
 final class QuickWindow: NSPanel {
-  override var canBecomeKey: Bool { true }
+  override var canBecomeKey: Bool {
+    #if SELF_TEST
+      return false
+    #else
+      return true
+    #endif
+  }
   override var canBecomeMain: Bool { false }
   var handle: ((NSEvent) -> Bool)?
   override func sendEvent(_ event: NSEvent) {
@@ -86,8 +92,9 @@ final class QuickWindow: NSPanel {
     settings.set(value, forKey: "RuntimeStatus")
     settings.set(Int(getpid()), forKey: "RuntimePID")
     bar?.button?.toolTip =
-      "OhMyClipboard · " + (shelf.paused ? "已暂停" : "记录中") + (shortcut == nil ? "" : " · ⌃⌘V")
-      + (auto && trusted ? " · 单击粘贴" : " · 仅复制")
+      "OhMyClipboard · " + tr(shelf.paused ? .paused : .registered)
+      + (shortcut == nil ? "" : " · ⌃⌘V")
+      + " · " + tr(auto && trusted ? .oneClick : .oneClickOff)
   }
   func requestDirect() {
     auto = true
@@ -111,7 +118,7 @@ final class QuickWindow: NSPanel {
         if AXIsProcessTrusted() {
           self.authCheck?.invalidate()
           self.publish()
-          self.bar?.button?.title = "直贴已开启"
+          self.bar?.button?.title = tr(.oneClickOn)
           self.clearFeedback()
         }
       }
@@ -208,7 +215,7 @@ final class QuickWindow: NSPanel {
           self?.statusMenu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         })
       let window = NSWindow(contentViewController: NSHostingController(rootView: settingsView))
-      window.title = "OhMyClipboard 设置"
+      window.title = tr(.settingsTitle)
       window.styleMask = [.titled, .closable]
       window.isReleasedWhenClosed = false
       window.center()
@@ -249,7 +256,7 @@ final class QuickWindow: NSPanel {
       guard let self else { return }
       let pb = NSPasteboard.general
       if !clip.put(pb) {
-        self.bar?.button?.title = "复制失败"
+        self.bar?.button?.title = tr(.copyFailed)
         self.clearFeedback()
       }
       self.last = pb.changeCount
@@ -295,12 +302,28 @@ final class QuickWindow: NSPanel {
     detail.hasShadow = true
     detail.level = .floating
     detail.hidesOnDeactivate = false
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(localeChanged), name: NSLocale.currentLocaleDidChangeNotification,
+      object: nil)
     signal(SIGTERM, SIG_IGN)
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     stop.setEventHandler { [weak self] in self?.quit() }
     stop.resume()
     terminationSignal = stop
     if shelf.sample { install() } else { startLive() }
+  }
+  @objc private func localeChanged() {
+    guard Interface.shared.choice == .system else { return }
+    Interface.shared.refresh()
+    refreshLanguage()
+  }
+  private func refreshLanguage() {
+    settingsWindow?.title = tr(.settingsTitle)
+    thumbnails?.updateLanguage()
+    bar?.button?.title = ""
+    guard !shelf.sample else { return }
+    lastStatus = ""
+    publish()
   }
   func install(present: Bool = true) {
     panel.isMovableByWindowBackground = false
@@ -309,6 +332,11 @@ final class QuickWindow: NSPanel {
     shelf.onMovePanel = { [weak self] frame in self?.remember(frame) }
     shelf.onResetPosition = { [weak self] in self?.resetPosition() }
     subscriptions.removeAll()
+    shelf.onLanguageChange = { [weak self] choice in
+      guard let self else { return }
+      if !self.shelf.sample { self.settings.set(choice.rawValue, forKey: Interface.preference) }
+      self.refreshLanguage()
+    }
     if !shelf.sample {
       bindVisibility()
       configureThumbnails()
@@ -334,13 +362,14 @@ final class QuickWindow: NSPanel {
     shelf.onLive = { [weak self] in
       guard let self, self.shelf.sample else { return }
       guard let lock = InstanceLock(directory: Driver.file.deletingLastPathComponent()) else {
-        self.shelf.message = "已有实例或无法访问收藏目录。"
+        self.shelf.message = tr(.alreadyRunning)
         return
       }
       self.instance = lock
       self.close()
       self.settingsWindow?.close()
       self.settingsWindow = nil
+      Interface.shared.choice = AppLanguage.saved(in: self.settings)
       self.shelf = Shelf(Driver.file, deferRead: true)
       self.startLive()
     }
@@ -466,7 +495,10 @@ final class QuickWindow: NSPanel {
       if auto && !AXIsProcessTrusted() {
         waitForAccess()
       }
-      if !shelf.showsMenuBar { showSettings() }
+      // A background update must not interrupt typing. Normal reopens still show Settings.
+      if !shelf.showsMenuBar && !CommandLine.arguments.contains("--background-relaunch") {
+        showSettings()
+      }
       publish()
       return
     }
@@ -496,7 +528,9 @@ final class QuickWindow: NSPanel {
     }
     quit()
   }
-  @objc func glass() { shelf.clearGlass.toggle() }
+  @objc func glass(_ sender: NSMenuItem) {
+    if let clear = sender.representedObject as? Bool { shelf.clearGlass = clear }
+  }
   @objc func liveMode() { shelf.onLive?() }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
@@ -507,51 +541,62 @@ final class QuickWindow: NSPanel {
       i.state = check ? .on : .off
     }
     if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-      menu.addItem(withTitle: "OhMyClipboard · 构建 \(build)", action: nil, keyEquivalent: "")
+      menu.addItem(withTitle: tr(.build, build), action: nil, keyEquivalent: "")
     }
-    if savedLocation != nil { item("恢复跟随鼠标", #selector(resetPosition)) }
-    item("打开 OhMyClipboard" + (shortcut != nil ? "　⌃⌘V" : ""), #selector(open))
+    if savedLocation != nil { item(tr(.resetPosition), #selector(resetPosition)) }
+    item(tr(.showPanel) + (shortcut != nil ? "　⌃⌘V" : ""), #selector(open))
     if !shelf.sample {
-      item("设置…", #selector(showSettings))
-      item("在菜单栏显示", #selector(toggleMenuBar), shelf.showsMenuBar)
+      item(tr(.openSettings), #selector(showSettings))
+      item(tr(.menuIcon), #selector(toggleMenuBar), shelf.showsMenuBar)
     }
     let submenu = NSMenu()
     for t in PasteTheme.allCases {
       let row = submenu.addItem(
-        withTitle: t.rawValue, action: #selector(themeItem(_:)), keyEquivalent: "")
+        withTitle: t.label, action: #selector(themeItem(_:)), keyEquivalent: "")
       row.target = self
       row.image = NSImage(systemSymbolName: t.symbol, accessibilityDescription: nil)
       row.representedObject = t.rawValue
       row.state = shelf.theme == t ? .on : .off
     }
-    let theme = menu.addItem(withTitle: "主题", action: nil, keyEquivalent: "")
+    let theme = menu.addItem(withTitle: tr(.appearance), action: nil, keyEquivalent: "")
     theme.submenu = submenu
-    if shelf.theme == .glass { item("清透玻璃", #selector(glass), shelf.clearGlass) }
+    if shelf.theme == .glass {
+      let styles = NSMenu()
+      for clear in [false, true] {
+        let row = styles.addItem(
+          withTitle: tr(clear ? .clearGlass : .regularGlass), action: #selector(glass(_:)),
+          keyEquivalent: "")
+        row.target = self
+        row.representedObject = clear
+        row.state = shelf.clearGlass == clear ? .on : .off
+      }
+      menu.addItem(withTitle: tr(.material), action: nil, keyEquivalent: "").submenu = styles
+    }
     publish()
     if shelf.sample || shelf.welcome {
-      if shelf.sample { item("开始使用…", #selector(liveMode)) }
-      item("退出 OhMyClipboard", #selector(quit))
+      if shelf.sample { item(tr(.live), #selector(liveMode)) }
+      item(tr(.quit), #selector(quit))
       return
     }
-    item(shelf.paused ? "开始记录" : "暂停记录", #selector(toggle))
-    if activationError { item("快捷键被占用 · 重试", #selector(register)) }
+    item(tr(shelf.paused ? .resume : .pause), #selector(toggle))
+    if activationError { item(tr(.retryHotkey), #selector(register)) }
     menu.addItem(.separator())
-    item("显示截图浮窗", #selector(toggleThumbnails), shelf.showScreenshotThumbnail)
-    item("速取列表", #selector(list), shelf.style == .list)
-    item("胶片视图", #selector(reel), shelf.reel)
-    item("收藏夹", #selector(board), shelf.board)
-    item("使用全局快捷键 ⌃⌘V", #selector(toggleShortcut), shortcut != nil)
-    item("单击自动粘贴", #selector(direct), auto && AXIsProcessTrusted())
-    if auto && !AXIsProcessTrusted() { item("授权系统控制以启用直贴…", #selector(permissions)) }
+    item(tr(.shotToggle), #selector(toggleThumbnails), shelf.showScreenshotThumbnail)
+    item(tr(.list), #selector(list), shelf.style == .list)
+    item(tr(.film), #selector(reel), shelf.reel)
+    item(tr(.favorites), #selector(board), shelf.board)
+    item(tr(.enableHotkey), #selector(toggleShortcut), shortcut != nil)
+    item(tr(.oneClick), #selector(direct), auto && AXIsProcessTrusted())
+    if auto && !AXIsProcessTrusted() { item(tr(.allowControl), #selector(permissions)) }
     if #available(macOS 27.3, *), auto {
-      let scope = globalAccess ? "整台 Mac" : AXIsProcessTrusted() ? "指定应用" : "未授权"
-      menu.addItem(withTitle: "直贴范围 · " + scope, action: nil, keyEquivalent: "")
+      let scope = tr(globalAccess ? .allApps : AXIsProcessTrusted() ? .someApps : .notAllowed)
+      menu.addItem(withTitle: tr(.directScope, scope), action: nil, keyEquivalent: "")
     }
-    item("Ghostty 中仅 Pi 图片使用 ⌃V", #selector(terminal), pi)
-    item("在访达中查看本地收藏", #selector(reveal))
+    item(tr(.piSetting), #selector(terminal), pi)
+    item(tr(.revealFile), #selector(reveal))
     menu.addItem(.separator())
-    if settings.bool(forKey: "Trial") { item("结束试用并退出", #selector(endTrial)) }
-    item("退出 OhMyClipboard", #selector(quit))
+    if settings.bool(forKey: "Trial") { item(tr(.endTrial), #selector(endTrial)) }
+    item(tr(.quit), #selector(quit))
   }
   func focusedWindow(_ app: NSRunningApplication?) -> AXUIElement? {
     guard auto, let app, app.processIdentifier != getpid(), let id = app.bundleIdentifier,
@@ -569,7 +614,7 @@ final class QuickWindow: NSPanel {
     if FileManager.default.fileExists(atPath: shelf.file.path) {
       NSWorkspace.shared.activateFileViewerSelecting([shelf.file])
     } else {
-      bar?.button?.title = "无收藏"
+      bar?.button?.title = tr(.noFile)
       clearFeedback()
     }
   }
@@ -647,7 +692,7 @@ final class QuickWindow: NSPanel {
         UInt32(kVK_ANSI_V), UInt32(cmdKey | controlKey), id, GetApplicationEventTarget(), 0,
         &shortcut) != noErr
     if activationError {
-      bar?.button?.title = "快捷键冲突"
+      bar?.button?.title = tr(.hotkeyConflict)
       clearFeedback()
     }
   }
@@ -764,7 +809,7 @@ final class QuickWindow: NSPanel {
     place(shelf.style)
   }
   func place(_ style: ClipStyle, animate: Bool = false) {
-    let size = shelf.welcome ? NSSize(width: 414, height: 258) : style.size
+    let size = shelf.welcome ? NSSize(width: 470, height: 294) : style.size
     let frame: NSRect
     if let saved = savedLocation, !shelf.welcome {
       if let screen = NSScreen.screens.first(where: {
@@ -804,7 +849,7 @@ final class QuickWindow: NSPanel {
       centered
       ? NSPoint(
         x: bounds.midX,
-        y: bounds.midY + (shelf.welcome ? 129 : shelf.style.size.height / 2))
+        y: bounds.midY + (shelf.welcome ? 147 : shelf.style.size.height / 2))
       : NSPoint(x: point.x, y: point.y - 8)
     if !centered && anchor.y - shelf.style.size.height < bounds.minY {
       anchor.y = point.y + 8 + shelf.style.size.height
@@ -826,6 +871,8 @@ final class QuickWindow: NSPanel {
     originalWindow = focusedWindow(destination)
     targetWasPi =
       pi && destination?.bundleIdentifier == "com.mitchellh.ghostty" && isPi(originalWindow)
+    shelf.targetBundle = destination?.bundleIdentifier ?? ""
+    shelf.piImageTarget = targetWasPi
     shelf.directTarget = auto && originalWindow != nil
     publish()
     poll()
@@ -836,11 +883,10 @@ final class QuickWindow: NSPanel {
     shelf.selected =
       shelf.board ? shelf.dial.compactMap { $0 }.first?.id : shelf.found.first?.id
     if shelf.unsaved {
-      shelf.message = "收藏未保存，请检查磁盘空间和权限。"
+      shelf.message = tr(.unsaved)
     } else if !shelf.failed {
       shelf.message = ""
     }
-    shelf.feedback = auto && originalWindow != nil ? "单击粘贴 · ⌥ 只复制" : "只复制模式"
     place(shelf.style)
     panel.makeKeyAndOrderFront(nil)
     if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -883,7 +929,7 @@ final class QuickWindow: NSPanel {
     if shelf.sample {
       let now = UUID()
       noticeID = now
-      shelf.notice = "已选中 · " + String(c.title.prefix(12))
+      shelf.notice = tr(.selected, String(c.title.prefix(12)))
       DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) { [weak self] in
         if self?.noticeID == now { self?.shelf.notice = "" }
       }
@@ -895,20 +941,20 @@ final class QuickWindow: NSPanel {
     close()
     let pb = board ?? NSPasteboard.general
     guard c.put(pb) else {
-      bar?.button?.title = "复制失败"
+      bar?.button?.title = tr(.copyFailed)
       clearFeedback()
       return
     }
     last = pb.changeCount
     let expected = last
-    bar?.button?.title = "已复制"
+    bar?.button?.title = tr(.copied)
     clearFeedback()
     let token = feedbackID
     guard target != nil, !only else { return }
     let canPaste = target?.bundleIdentifier.map { allowsTarget($0) } ?? false
-    if auto && !canPaste { bar?.button?.title = "已复制 · 未授权此应用" }
+    if auto && !canPaste { bar?.button?.title = tr(.copiedNoAccess) }
     if auto && target?.bundleIdentifier == "com.mitchellh.ghostty" && c.image && !piImage {
-      bar?.button?.title = "已复制 · 手动 ⌃V"
+      bar?.button?.title = tr(.manual, "⌃V")
     }
     guard auto, canPaste, let app = target, app.processIdentifier != getpid()
     else { return }
@@ -945,7 +991,7 @@ final class QuickWindow: NSPanel {
   func manualPasteHint(_ flags: CGEventFlags) {
     let shortcut = flags.contains(.maskControl) ? "⌃V" : "⌘V"
     let view = NSHostingView(
-      rootView: Text("已复制，请手动按 \(shortcut) 粘贴")
+      rootView: Text(tr(.manual, shortcut))
         .font(.callout).padding(.horizontal, 16).padding(.vertical, 10).background(
           .regularMaterial, in: Capsule()))
     let size = view.fittingSize
@@ -964,10 +1010,10 @@ final class QuickWindow: NSPanel {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !shelf.sample, !shelf.writer.flush() else { return .terminateNow }
     let warning = NSAlert()
-    warning.messageText = "部分收藏修改未能保存"
-    warning.informativeText = "退出会丢失未保存的修改。请检查磁盘空间和目录权限后重试。"
-    warning.addButton(withTitle: "返回")
-    warning.addButton(withTitle: "仍然退出").hasDestructiveAction = true
+    warning.messageText = tr(.unsavedTitle)
+    warning.informativeText = tr(.unsavedBody)
+    warning.addButton(withTitle: tr(.back))
+    warning.addButton(withTitle: tr(.quitAnyway)).hasDestructiveAction = true
     return warning.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
   }
   func applicationWillTerminate(_ note: Notification) {
@@ -989,11 +1035,21 @@ final class QuickWindow: NSPanel {
     guard CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--self-test" else {
       exit(2)
     }
+    if let i = CommandLine.arguments.firstIndex(of: "--language"),
+      CommandLine.arguments.indices.contains(i + 1),
+      let choice = AppLanguage(rawValue: CommandLine.arguments[i + 1])
+    {
+      Interface.shared.choice = choice
+    }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    app.finishLaunching()
     try verify(URL(fileURLWithPath: CommandLine.arguments[2]))
   }
 #else
   MainActor.assumeIsolated {
     let app = NSApplication.shared
+    Interface.shared.choice = AppLanguage.saved(in: .standard)
     let driver: Driver
     if CommandLine.arguments.contains("--preview") {
       driver = Driver(shelf: .sandbox())

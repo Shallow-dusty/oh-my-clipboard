@@ -3,11 +3,16 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum InkTool: String, CaseIterable {
-  case pen = "画笔"
-  case arrow = "箭头"
-  case box = "矩形"
-  case mask = "遮盖"
+enum InkTool: CaseIterable, Hashable {
+  case pen, arrow, box, mask
+  @MainActor var label: String {
+    switch self {
+    case .pen: tr(.pen)
+    case .arrow: tr(.arrow)
+    case .box: tr(.box)
+    case .mask: tr(.mask)
+    }
+  }
   var icon: String {
     switch self {
     case .pen: return "pencil.tip"
@@ -185,12 +190,12 @@ struct ShotEditor: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        Picker("标注", selection: $tool) {
+        Picker(tr(.markup), selection: $tool) {
           ForEach(InkTool.allCases, id: \.self) { t in
-            Image(systemName: t.icon).help(t.rawValue).accessibilityLabel(t.rawValue).tag(t)
+            Image(systemName: t.icon).help(t.label).accessibilityLabel(t.label).tag(t)
           }
         }.pickerStyle(.segmented).labelsHidden().frame(width: 152)
-        ColorPicker("颜色", selection: $color, supportsOpacity: false).labelsHidden().disabled(
+        ColorPicker(tr(.color), selection: $color, supportsOpacity: false).labelsHidden().disabled(
           tool == .mask)
         Button {
           if !marks.isEmpty {
@@ -200,18 +205,18 @@ struct ShotEditor: View {
           }
         } label: {
           Image(systemName: "arrow.uturn.backward")
-        }.keyboardShortcut("z").disabled(marks.isEmpty).help("撤销")
+        }.keyboardShortcut("z").disabled(marks.isEmpty).help(tr(.undo))
         Button {
           zoom.toggle()
         } label: {
           Image(systemName: zoom ? "minus.magnifyingglass" : "plus.magnifyingglass")
-        }.help(zoom ? "适合窗口" : "放大")
+        }.help(zoom ? tr(.fit) : tr(.zoom))
         Spacer()
         Button {
           compose(save)
         } label: {
           Image(systemName: "square.and.arrow.down")
-        }.keyboardShortcut("s").help("另存为…")
+        }.keyboardShortcut("s").help(tr(.saveAs))
         Button {
           compose { data in
             copy(data)
@@ -220,8 +225,10 @@ struct ShotEditor: View {
           }
         } label: {
           Image(systemName: feedback ? "checkmark" : "doc.on.doc")
-        }.keyboardShortcut("c").help("复制")
-        Button("完成", action: finish).keyboardShortcut(.defaultAction).buttonStyle(
+        }.keyboardShortcut("c").help(tr(.copyImage))
+        Button(
+          tr(!marks.isEmpty && lastCopiedCount != marks.count ? .finishCopy : .done), action: finish
+        ).keyboardShortcut(.defaultAction).buttonStyle(
           .borderedProminent)
       }.padding(.horizontal, 14).frame(height: 52).background(
         Color(nsColor: .windowBackgroundColor))
@@ -240,7 +247,8 @@ struct ShotEditor: View {
     }.frame(minWidth: 510, minHeight: 280)
       .onChange(of: marks.count) { _, count in edited(count > 0 && lastCopiedCount != count) }
       .onChange(of: lastCopiedCount) { _, count in edited(!marks.isEmpty && count != marks.count) }
+      .environment(\.locale, Interface.shared.locale)
       .onExitCommand { cancel() }
-      .alert("无法生成标注图片", isPresented: $failure) { Button("好", role: .cancel) {} }
+      .alert(tr(.markupFailed), isPresented: $failure) { Button(tr(.ok), role: .cancel) {} }
   }
 }

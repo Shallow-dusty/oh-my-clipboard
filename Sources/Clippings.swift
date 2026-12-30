@@ -5,7 +5,7 @@ import SwiftUI
 enum ClipStyle: Int, CaseIterable, Identifiable {
   case list, film, board
   var id: Int { rawValue }
-  var label: String { ["速取", "胶片", "收藏夹"][rawValue] }
+  @MainActor var label: String { tr([CopyKey.list, .film, .favorites][rawValue]) }
   var symbol: String { ["list.bullet", "rectangle.stack", "bookmark"][rawValue] }
   var size: NSSize {
     switch self {
@@ -60,12 +60,22 @@ struct Clip: Codable, Identifiable, Sendable {
       srgbRed: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
       blue: CGFloat(value & 255) / 255, alpha: 1)
   }
+  @MainActor var formattedSize: String {
+    Int64(size).formatted(
+      .byteCount(style: .file, allowedUnits: .all, spellsOutZero: false).locale(
+        Interface.shared.locale))
+  }
   var kept: Bool { starred || pinned }
   var size: Int { png?.count ?? text.utf8.count }
-  var title: String {
+  @MainActor var displayOrigin: String {
+    if origin == "截屏" && image { return tr(.screenshot) }
+    if origin == "截屏标注" && image { return tr(.markupSource) }
+    return origin
+  }
+  @MainActor var title: String {
     if let alias, !alias.isEmpty { return alias }
     return image
-      ? "图片 · " + ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+      ? tr(.image) + " · " + formattedSize
       : String(text.prefix(160)).components(separatedBy: .newlines).joined(separator: " ")
   }
   func matches(_ other: Clip) -> Bool { text == other.text && png == other.png }
@@ -113,6 +123,14 @@ extension Clip {
   @Published var theme: PasteTheme = .glass
   @Published var boardLayout: BoardLayout = .grid
   @Published var directTarget = false
+  var targetBundle = ""
+  var piImageTarget = false
+  func canPaste(_ item: Clip) -> Bool {
+    directTarget
+      && Shelf.pasteKey(
+        target: targetBundle, image: item.image,
+        multiline: item.text.contains(where: { $0.isNewline }), terminalImage: piImageTarget) != nil
+  }
   @Published var confirmUnstar: UUID?
   func pin(_ id: UUID) { edit(id) { $0.pinned.toggle() } }
   func chooseTheme(_ new: PasteTheme) {
@@ -193,8 +211,9 @@ extension Clip {
   @Published var nickname = ""
   func name(_ id: UUID) {
     let value = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty || items.contains(where: { $0.id == id && $0.starred }) else { return }
     guard value.count <= 42 else {
-      message = "名称最多 42 字。"
+      message = tr(.longName)
       return
     }
     edit(id) { c in
@@ -227,7 +246,7 @@ extension Clip {
   @Published var folder = ""
   @Published var addTo: UUID?
   @Published var preview: UUID?
-  @Published var feedback = "只复制模式"
+  var onLanguageChange: ((AppLanguage) -> Void)?
   var onPaste: ((Clip, Bool) -> Void)?
   var onToggle: (() -> Void)?
   let file: URL
@@ -235,8 +254,20 @@ extension Clip {
   // The old reserved key keeps existing user folders called “置顶” addressable.
   static let pinnedScope = "固定"
   static func scopeTitle(_ key: String) -> String {
-    if key == pinnedScope { return "置顶" }
-    return key == "置顶" ? "分组 · 置顶" : key
+    switch key {
+    case pinnedScope: return tr(.pinned)
+    case "最近": return tr(.allHistory)
+    case "图片": return tr(.images)
+    case "链接": return tr(.links)
+    case "收藏": return tr(.favorites)
+    default:
+      let reserved = [
+        "置顶", tr(.pinned), tr(.allHistory), tr(.allFavorites), tr(.images), tr(.links),
+        tr(.favorites),
+      ]
+      return reserved.contains(where: { $0.localizedCaseInsensitiveCompare(key) == .orderedSame })
+        ? tr(.namedGroup, key) : key
+    }
   }
   var base = ["最近", "图片", "链接", Shelf.pinnedScope, "收藏"]
   var groups: [String] { Array(Set(items.flatMap(\.folders))).sorted() }
@@ -254,6 +285,7 @@ extension Clip {
       return match
         && (query.isEmpty || item.text.localizedCaseInsensitiveContains(query)
           || item.origin.localizedCaseInsensitiveContains(query)
+          || item.displayOrigin.localizedCaseInsensitiveContains(query)
           || (item.alias?.localizedCaseInsensitiveContains(query) ?? false)
           || item.folders.contains(where: { $0.localizedCaseInsensitiveContains(query) }))
     }
@@ -271,7 +303,7 @@ extension Clip {
   func load(_ records: [Clip]?) {
     guard let records else {
       failed = true
-      message = "无法读取已存收藏，保留原文件。"
+      message = tr(.readFailed)
       return
     }
     items = records
@@ -339,18 +371,18 @@ extension Clip {
     for i in next.indices where !next[i].starred { next[i].dialSlot = nil }
     let retained = next.filter(\.kept)
     if retained.reduce(0, { $0 + $1.size }) > Favorites.maxBytes {
-      message = "收藏已达 256 MB。请先释放空间。"
+      message = tr(.full)
       return false
     }
     guard !failed else {
-      message = "原文件读取失败，未保存。"
+      message = tr(.readOnly)
       return false
     }
     if !sample {
       unsaved = false
       writer.submit(retained) { [weak self] in
         self?.unsaved = true
-        self?.message = "保存失败，修改仅在内存中。请检查存储空间和权限。"
+        self?.message = tr(.saveFailed)
       }
     }
     let limited = bounded(next)
@@ -367,7 +399,7 @@ extension Clip {
   func toggleFolder(_ id: UUID, _ group: String) {
     let g = group.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !base.contains(g), !g.isEmpty, g.count <= 32 else {
-      message = "组名需为 1–32 字，且不能与内置分类相同。"
+      message = tr(.groupError)
       return
     }
     edit(id) { x in

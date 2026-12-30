@@ -93,7 +93,8 @@ import SwiftUI
   precondition(sh.found.map(\.id) == [favorite.id])
   sh.filter(Shelf.pinnedScope)
   precondition(sh.found.map(\.id) == [pin.id, both.id])
-  precondition(Shelf.scopeTitle(Shelf.pinnedScope) == "置顶" && Shelf.scopeTitle("置顶") != "置顶")
+  precondition(
+    Shelf.scopeTitle(Shelf.pinnedScope) == tr(.pinned) && Shelf.scopeTitle("置顶") != tr(.pinned))
   sh.toggleFolder(favorite.id, "置顶")
   sh.filter("最近")
   print("PASS promoted records remain independent of a folder called 置顶")

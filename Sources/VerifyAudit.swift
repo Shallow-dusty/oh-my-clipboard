@@ -96,6 +96,8 @@ import ImageIO
   precondition(driver.bar == nil)
   print("PASS hidden launch creates no menu bar item")
   driver.install(present: false)
+  precondition(!driver.panel.canBecomeKey && !driver.panel.isVisible)
+  print("PASS isolated test panel never takes keyboard focus")
   driver.panel.alphaValue = 0
   model.paused = false
   func poll() { driver.poll(pb, origin: "QA", bundle: "sample", pid: 99999) }
@@ -227,10 +229,13 @@ import ImageIO
   precondition(PasteTheme.allCases.allSatisfy { PasteTheme.restored($0.rawValue) == $0 })
   let menu = NSMenu()
   driver.menuNeedsUpdate(menu)
-  precondition(menu.item(withTitle: "主题")?.submenu?.items.map(\.title) == ["玻璃", "纸签", "暗房"])
-  for item in menu.item(withTitle: "主题")!.submenu!.items {
+  precondition(
+    menu.item(withTitle: tr(.appearance))?.submenu?.items.map(\.title)
+      == PasteTheme.allCases.map(\.label))
+  for item in menu.item(withTitle: tr(.appearance))!.submenu!.items {
     driver.themeItem(item)
-    precondition(model.theme.rawValue == item.title)
+    precondition(
+      model.theme.label == item.title && model.theme.rawValue == item.representedObject as? String)
   }
   print("PASS native theme menu, legacy appearance and independent board layout migration")
   let marked = model.items[1].id
@@ -262,13 +267,14 @@ import ImageIO
   model.cancelEdits()
   model.boardLayout = .grid
   model.switchTo(.list)
-  model.query = "海"
+  let term = String(tr(.train).prefix(2))
+  model.query = term
   model.filter("图片")
   let selectedImage = model.selected
   for theme in PasteTheme.allCases {
     model.chooseTheme(theme)
     precondition(
-      model.query == "海" && model.scope == "图片" && selectedImage != nil
+      model.query == term && model.scope == "图片" && selectedImage != nil
         && model.selected == selectedImage)
   }
   model.reserve(marked, at: nil)

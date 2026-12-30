@@ -12,7 +12,7 @@ final class ScreenshotDrag: NSObject, NSPasteboardWriting {
   let url: URL
   private let png: Data
 
-  init(_ png: Data, when: Date, directory: URL = ScreenshotDrag.root) throws {
+  @MainActor init(_ png: Data, when: Date, directory: URL = ScreenshotDrag.root) throws {
     let fm = FileManager.default
     let permissions: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
     try fm.createDirectory(
@@ -99,7 +99,10 @@ final class ScreenshotDrag: NSObject, NSPasteboardWriting {
           at: folder, includingPropertiesForKeys: [.creationDateKey])
       else { continue }
       if files.isEmpty { rmdir(folder.path) }
-      for file in files where file.lastPathComponent.hasPrefix("截屏 ") && file.pathExtension == "png"
+      for file in files
+      where
+        (file.lastPathComponent.hasPrefix("截屏 ") || file.lastPathComponent.hasPrefix("Screenshot "))
+        && file.pathExtension == "png"
       {
         guard let created = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
         else { continue }

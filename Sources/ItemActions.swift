@@ -1,10 +1,19 @@
 import SwiftUI
 
 extension Clip {
+  @MainActor var nameAction: String {
+    tr(starred ? (alias == nil ? .nameFavorite : .renameFavorite) : .favoriteAndName)
+  }
+  @MainActor var favoriteAction: String {
+    tr(starred ? .removeFavorite : .addFavorite) + (starred && hasFavoriteDetails ? "…" : "")
+  }
   var hasFavoriteDetails: Bool { alias != nil || !folders.isEmpty || dialSlot != nil }
 }
 
 extension Shelf {
+  func slotLabel(_ n: Int) -> String {
+    items.contains(where: { $0.dialSlot == n }) ? tr(.slotTaken, n) : "⌘\(n)"
+  }
   func requestFavorite(_ id: UUID) {
     guard let c = items.first(where: { $0.id == id }) else { return }
     preview = nil
@@ -54,7 +63,8 @@ struct ItemActions<Items: View>: View {
   private var side: CGFloat { compact ? 22 : 27 }
   @ViewBuilder private func flag(_ favorite: Bool) -> some View {
     let on = favorite ? clip.starred : clip.pinned
-    let label = favorite ? (on ? "取消收藏" : "收藏") : (on ? "取消置顶" : "置顶")
+    let label =
+      favorite ? (on ? tr(.removeFavorite) : tr(.addFavorite)) : (on ? tr(.unpin) : tr(.pin))
     let glyph = favorite ? "bookmark" : "pin"
     Button {
       shelf.preview = nil
@@ -85,7 +95,7 @@ struct ItemActions<Items: View>: View {
           .frame(width: side - 4, height: side).contentShape(Rectangle())
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .frame(width: side, height: side).modifier(MenuGleam())
-        .help("更多操作").accessibilityLabel("更多操作 · " + clip.title)
+        .help(tr(.moreActions)).accessibilityLabel(tr(.moreActions) + " · " + clip.title)
         .accessibilityIdentifier("actions." + clip.id.uuidString)
         .opacity(revealed ? 1 : 0)
         .allowsHitTesting(revealed)

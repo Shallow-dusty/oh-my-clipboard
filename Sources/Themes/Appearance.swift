@@ -201,10 +201,10 @@ struct AppearancePicker: View {
               .overlay(
                 RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(
                   active ? Color.accentColor : Color.clear, lineWidth: 2.5))
-            Text(theme.rawValue).font(.system(size: 12, weight: active ? .semibold : .regular))
+            Text(theme.label).font(.system(size: 12, weight: active ? .semibold : .regular))
           }.contentShape(Rectangle())
         }.buttonStyle(.plain)
-          .accessibilityLabel(theme.rawValue)
+          .accessibilityLabel(theme.label)
           .accessibilityAddTraits(active ? .isSelected : [])
       }
     }.padding(.vertical, 4)

@@ -56,6 +56,8 @@ struct PanelGrip: NSViewRepresentable {
   let end: (NSRect) -> Void
   func makeNSView(context: Context) -> GripView { GripView(frame: .zero) }
   func updateNSView(_ v: GripView, context: Context) {
+    v.toolTip = tr(.moveTip)
+    v.setAccessibilityLabel(tr(.moveLabel))
     v.lightInk = lightInk
     v.end = end
   }
@@ -70,9 +72,7 @@ final class GripView: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override init(frame: NSRect) {
     super.init(frame: frame)
-    toolTip = "拖动面板 · 下次在这里打开"
     setAccessibilityElement(true)
-    setAccessibilityLabel("拖动面板并记住位置")
   }
   required init?(coder: NSCoder) { fatalError() }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
@@ -126,19 +126,20 @@ final class GripView: NSView {
   }
 }
 
-enum ClearKind: String {
-  case history = "清空历史"
-  case favorites = "清空收藏"
+enum ClearKind {
+  case history, favorites
+  @MainActor var label: String { tr(self == .history ? .clearHistory : .clearFavorites) }
 }
 struct ClearRequest {
   let kind: ClearKind
   let ids: Set<UUID>
   let through: UInt64
-  var title: String { kind == .history ? "清空 \(ids.count) 条普通历史？" : "取消全部 \(ids.count) 条收藏？" }
-  var detail: String {
-    kind == .history
-      ? "清空所有普通记录，包括筛选外的内容。置顶、收藏及系统剪贴板保持不变。"
-      : "移除所有收藏标记、分组、别名和收藏快捷位。保留置顶，内容仍在本次历史中。"
+  @MainActor var title: String {
+    if ids.count == 1 { return tr(kind == .history ? .clearHistoryOne : .clearFavoritesOne) }
+    return tr(kind == .history ? .clearHistoryMany : .clearFavoritesMany, ids.count)
+  }
+  @MainActor var detail: String {
+    tr(kind == .history ? .clearHistoryDetail : .clearFavoritesDetail)
   }
 }
 extension Shelf {
@@ -192,7 +193,7 @@ struct ClearButton: View {
     } label: {
       HStack(spacing: 4) {
         Image(systemName: kind == .history ? "trash" : "bookmark.slash")
-        Text(kind.rawValue)
+        Text(kind.label)
       }.font(.system(size: 12, weight: .medium)).fixedSize().padding(.horizontal, 6)
         .frame(height: 25)
         .foregroundStyle(over && enabled ? Color.red : Color.primary.opacity(0.78))
@@ -202,8 +203,8 @@ struct ClearButton: View {
         .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { over = $0 }
       .opacity(enabled ? 1 : 0.48).disabled(!enabled || shelf.editing)
-      .help(kind == .history ? "清空普通历史，保留置顶和收藏" : "清空全部收藏和分组，保留置顶")
-      .accessibilityLabel(kind.rawValue)
+      .help(kind == .history ? tr(.clearHistoryTip) : tr(.clearFavoritesTip))
+      .accessibilityLabel(kind.label)
   }
 }
 
@@ -221,7 +222,7 @@ struct RemovalConfirmation: View {
           horizontal: false, vertical: true)
         HStack {
           Spacer()
-          Button("取消") { shelf.cancelEdits() }
+          Button(tr(.cancel)) { shelf.cancelEdits() }
             .overlay {
               if !shelf.confirmSelected {
                 RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2)

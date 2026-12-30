@@ -12,17 +12,25 @@ done
 swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$PWD/build/cache" -O "${sources[@]}" -o "$app/Contents/MacOS/OhMyClipboard"
 mkdir -p "$app/Contents/Resources/Samples"
 cp Resources/Samples/*.jpg "$app/Contents/Resources/Samples/"
+for language in en zh-Hans; do
+  resource="Resources/$language.lproj/Localizable.strings"
+  plutil -lint "$resource"
+  mkdir -p "$app/Contents/Resources/$language.lproj"
+  cp "$resource" "$app/Contents/$resource"
+done
 cp Resources/OhMyClipboard.icns "$app/Contents/Resources/"
 cat >"$app/Contents/Info.plist" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleIconFile</key><string>OhMyClipboard.icns</string>
 <key>CFBundleName</key><string>OhMyClipboard</string>
 <key>CFBundleDisplayName</key><string>OhMyClipboard</string>
 <key>CFBundleIdentifier</key><string>local.quickpaste.glass</string>
 <key>CFBundleExecutable</key><string>OhMyClipboard</string>
-<key>CFBundleVersion</key><string>14</string>
-<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleShortVersionString</key><string>0.6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>

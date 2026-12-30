@@ -33,11 +33,11 @@ enum ScreenShot {
     let h = max(40, round(size.height * scale)) + 8
     return NSRect(x: screen.maxX - w - 32, y: screen.minY + 10, width: w + 20, height: h + 28)
   }
-  static func name(_ date: Date) -> String {
+  @MainActor static func name(_ date: Date) -> String {
     let df = DateFormatter()
     df.locale = Locale(identifier: "en_US_POSIX")
     df.dateFormat = "yyyy-MM-dd HH.mm.ss.SSS"
-    return "截屏 " + df.string(from: date) + ".png"
+    return tr(.screenshot) + " " + df.string(from: date) + ".png"
   }
   @MainActor static func save(_ data: Data, when: Date, in window: NSWindow? = nil) {
     let dialog = NSSavePanel()
@@ -61,7 +61,7 @@ enum ScreenShot {
 final class PNGPromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
   let data: Data
   let name: String
-  init(_ data: Data, when: Date) {
+  @MainActor init(_ data: Data, when: Date) {
     self.data = data
     name = ScreenShot.name(when)
     super.init()
@@ -163,7 +163,7 @@ private final class ThumbnailPanel: NSPanel {
       .moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle,
     ]
     panel.animationBehavior = .none
-    panel.title = "OhMyClipboard 截图缩略图"
+    panel.title = tr(.thumbnailTitle)
     panel.identifier = NSUserInterfaceItemIdentifier("OMCScreenshotThumbnail")
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(screenChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
@@ -174,6 +174,11 @@ private final class ThumbnailPanel: NSPanel {
     NotificationCenter.default.addObserver(
       self, selector: #selector(screenChanged),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
+  }
+  func updateLanguage() {
+    panel.title = tr(.thumbnailTitle)
+    face.updateLanguage()
+    for window in editors { window.title = tr(.screenshot) }
   }
   @objc private func screenChanged() { dismiss(animated: false) }
   func prune(_ items: [Clip]) {
@@ -217,7 +222,11 @@ private final class ThumbnailPanel: NSPanel {
     panel.ignoresMouseEvents = false
     face.needsDisplay = true
     panel.invalidateShadow()
-    if entering && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    if shelf.sample {
+      panel.alphaValue = 0
+      panel.ignoresMouseEvents = true
+      panel.orderBack(nil)
+    } else if entering && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       panel.setFrameOrigin(NSPoint(x: target.minX + 22, y: target.minY))
       panel.alphaValue = 0
       panel.orderFrontRegardless()
@@ -327,7 +336,7 @@ private final class ThumbnailPanel: NSPanel {
       styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false
     )
     win.isReleasedWhenClosed = false
-    win.title = "截屏"
+    win.title = tr(.screenshot)
     win.minSize = NSSize(width: 540, height: 320)
     win.setFrameOrigin(
       NSPoint(x: available.midX - win.frame.width / 2, y: available.midY - win.frame.height / 2))
@@ -363,7 +372,7 @@ private final class ThumbnailPanel: NSPanel {
     onCopy?(result)
     guard !shelf.paused else { return }
     guard bytes.count <= Media.maxPNG else {
-      onError?("图片超过 12 MiB，未加入历史")
+      onError?(tr(.overSize))
       return
     }
     shelf.record(result)
@@ -380,9 +389,11 @@ private final class ThumbnailPanel: NSPanel {
     }
     if cards.count > 1 {
       for (n, card) in cards.enumerated() {
-        let title = card.clip.when.formatted(date: .omitted, time: .standard)
+        let title = card.clip.when.formatted(
+          .dateTime.hour().minute().second().locale(Interface.shared.locale))
         let item = menu.addItem(
-          withTitle: "截屏 \(title)", action: #selector(chooseShot(_:)), keyEquivalent: "")
+          withTitle: tr(.screenshot) + " " + title, action: #selector(chooseShot(_:)),
+          keyEquivalent: "")
         item.target = self
         item.representedObject = card.clip.id
         let thumb = card.image.copy() as! NSImage
@@ -393,27 +404,28 @@ private final class ThumbnailPanel: NSPanel {
       }
       menu.addItem(.separator())
     }
-    add("打开并标注…", #selector(openShot), "pencil.tip.crop.circle")
-    add("另存为…", #selector(saveShot), "square.and.arrow.down")
-    add("复制", #selector(copyShot), "doc.on.doc")
+    add(tr(.openMarkup), #selector(openShot), "pencil.tip.crop.circle")
+    add(tr(.saveAs), #selector(saveShot), "square.and.arrow.down")
+    add(tr(.copyImage), #selector(copyShot), "doc.on.doc")
     menu.addItem(.separator())
-    add(live.pinned ? "取消置顶" : "置顶", #selector(pinShot), "pin")
+    add(live.pinned ? tr(.unpin) : tr(.pin), #selector(pinShot), "pin")
     if live.starred && live.hasFavoriteDetails {
-      let item = menu.addItem(withTitle: "取消收藏", action: nil, keyEquivalent: "")
+      let item = menu.addItem(withTitle: tr(.removeFavorite), action: nil, keyEquivalent: "")
       item.image = NSImage(systemSymbolName: "bookmark.slash", accessibilityDescription: nil)
       let confirm = NSMenu()
-      confirm.addItem(withTitle: "同时移除分组、别名和快捷位", action: nil, keyEquivalent: "")
-      confirm.addItem(withTitle: "确认取消收藏", action: #selector(starShot), keyEquivalent: "").target =
+      confirm.addItem(withTitle: tr(.removeDetails), action: nil, keyEquivalent: "")
+      confirm.addItem(withTitle: tr(.confirmRemove), action: #selector(starShot), keyEquivalent: "")
+        .target =
         self
       item.submenu = confirm
     } else {
       add(
-        live.starred ? "取消收藏" : "收藏", #selector(starShot),
+        live.starred ? tr(.removeFavorite) : tr(.addFavorite), #selector(starShot),
         live.starred ? "bookmark.slash" : "bookmark")
     }
     menu.addItem(.separator())
-    add("收起缩略图", #selector(hideShot), "xmark")
-    add("关闭截图浮窗", #selector(disable), "eye.slash")
+    add(tr(.hideThumbnail), #selector(hideShot), "xmark")
+    add(tr(.disableThumbnail), #selector(disable), "eye.slash")
     return menu
   }
   func menuWillOpen(_ menu: NSMenu) {
@@ -468,10 +480,10 @@ extension ScreenshotShelf: NSWindowDelegate {
     guard sender.isDocumentEdited else { return true }
     if sender.attachedSheet == nil {
       let alert = NSAlert()
-      alert.messageText = "放弃尚未复制的标注？"
-      alert.informativeText = "关闭后将无法恢复本次编辑。"
-      alert.addButton(withTitle: "继续编辑")
-      alert.addButton(withTitle: "放弃标注").hasDestructiveAction = true
+      alert.messageText = tr(.discardTitle)
+      alert.informativeText = tr(.discardBody)
+      alert.addButton(withTitle: tr(.keepEditing))
+      alert.addButton(withTitle: tr(.discard)).hasDestructiveAction = true
       alert.beginSheetModal(for: sender) { [weak sender] response in
         if response == .alertSecondButtonReturn { sender?.close() }
       }

@@ -5,6 +5,13 @@ enum PasteTheme: String, CaseIterable, Identifiable {
   case ticket = "纸签"
   case darkroom = "暗房"
   var id: String { rawValue }
+  @MainActor var label: String {
+    switch self {
+    case .glass: tr(.glass)
+    case .ticket: tr(.ticket)
+    case .darkroom: tr(.darkroom)
+    }
+  }
 
   static func restored(_ name: String?) -> PasteTheme {
     if name == "转盘" { return .darkroom }
@@ -18,23 +25,43 @@ struct ThemeMenu: View {
   @ObservedObject var shelf: Shelf
   var body: some View {
     if !shelf.sample {
-      Button("设置…") { shelf.onSettings?() }
-      Toggle("在菜单栏显示", isOn: $shelf.showsMenuBar)
-      Toggle("显示截图浮窗", isOn: $shelf.showScreenshotThumbnail)
+      Button(tr(.openSettings)) { shelf.onSettings?() }
+      Toggle(tr(.menuIcon), isOn: $shelf.showsMenuBar)
+      Toggle(tr(.shotToggle), isOn: $shelf.showScreenshotThumbnail)
       Divider()
     }
     if shelf.positionSaved {
-      Button("恢复跟随鼠标") { shelf.onResetPosition?() }
+      Button(tr(.resetPosition)) { shelf.onResetPosition?() }
     }
-    Menu("主题") {
+    Divider()
+    Menu(tr(.appearance)) {
       ForEach(PasteTheme.allCases) { t in
         Button {
           shelf.chooseTheme(t)
         } label: {
           if shelf.theme == t {
-            Label(t.rawValue, systemImage: "checkmark")
+            Label(t.label, systemImage: "checkmark")
           } else {
-            Label(t.rawValue, systemImage: t.symbol)
+            Label(t.label, systemImage: t.symbol)
+          }
+        }
+      }
+    }
+  }
+}
+struct GlassStyleMenu: View {
+  @ObservedObject var shelf: Shelf
+  var body: some View {
+    Menu(tr(.material)) {
+      ForEach([false, true], id: \.self) { clear in
+        Button {
+          shelf.clearGlass = clear
+        } label: {
+          let title = tr(clear ? .clearGlass : .regularGlass)
+          if shelf.clearGlass == clear {
+            Label(title, systemImage: "checkmark")
+          } else {
+            Text(title)
           }
         }
       }
@@ -46,6 +73,7 @@ struct OhMyClipboardRoot: View {
   @ObservedObject var shelf: Shelf
   var body: some View {
     PanelView(shelf: shelf)
+      .environment(\.locale, Interface.shared.locale)
       .allowsHitTesting(!shelf.confirming)
       .accessibilityHidden(shelf.confirming)
       .overlay(alignment: .top) {
@@ -61,19 +89,22 @@ struct OhMyClipboardRoot: View {
         if let request = shelf.pendingClear {
           RemovalConfirmation(
             shelf: shelf, title: request.title, detail: request.detail,
-            action: request.kind.rawValue
+            action: request.kind.label
           )
           .transition(
             reduced
               ? .opacity
               : .scale(scale: 0.965, anchor: .init(x: 0.76, y: 0.29)).combined(with: .opacity))
-        } else if shelf.prompt != nil {
+        } else if let id = shelf.prompt {
           RemovalConfirmation(
-            shelf: shelf, title: "删除这条记录？", detail: "历史、置顶和收藏中的这条记录都会删除。", action: "删除")
+            shelf: shelf, title: tr(.deleteTitle),
+            detail: tr(
+              shelf.items.contains(where: { $0.id == id && $0.starred })
+                ? .deleteSavedBody : .deleteBody), action: tr(.delete))
         } else if shelf.confirmUnstar != nil {
           RemovalConfirmation(
-            shelf: shelf, title: "取消这条收藏？", detail: "分组、别名和收藏快捷位也会移除。内容仍在历史中，置顶状态不变。",
-            action: "取消收藏"
+            shelf: shelf, title: tr(.removeTitle), detail: tr(.removeBody),
+            action: tr(.remove)
           )
         }
       }.animation(

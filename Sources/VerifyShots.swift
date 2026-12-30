@@ -120,14 +120,14 @@ import UniformTypeIdentifiers
   precondition(panel.first?.id == group[0].id)
   panel.pinShot()
   precondition(demo.items.contains { $0.id == group[0].id && $0.pinned })
-  let remove = panel.makeMenu().item(withTitle: "取消收藏")
-  precondition(remove?.submenu?.item(withTitle: "确认取消收藏") != nil)
+  let remove = panel.makeMenu().item(withTitle: tr(.removeFavorite))
+  precondition(remove?.submenu?.item(withTitle: tr(.confirmRemove)) != nil)
   panel.starShot()
   precondition(demo.items.contains { $0.id == group[0].id && !$0.starred })
   let menu = panel.makeMenu()
-  precondition(menu.items.contains { $0.title == "另存为…" })
-  precondition(menu.item(withTitle: "收藏") != nil)
-  precondition(menu.item(withTitle: "取消置顶") != nil)
+  precondition(menu.items.contains { $0.title == tr(.saveAs) })
+  precondition(menu.item(withTitle: tr(.addFavorite)) != nil)
+  precondition(menu.item(withTitle: tr(.unpin)) != nil)
   let face = NSApp.windows.first { $0.identifier?.rawValue == "OMCScreenshotThumbnail" }!
     .contentView!
   func shot(_ name: String) throws {
@@ -142,7 +142,7 @@ import UniformTypeIdentifiers
   panel.removeFront()
   panel.removeFront()
   precondition(panel.cards.count == 1)
-  precondition(panel.makeMenu().item(withTitle: "取消收藏") != nil)
+  precondition(panel.makeMenu().item(withTitle: tr(.removeFavorite)) != nil)
   panel.hover(false)
   try shot("shot-single")
   var copied: Clip?
@@ -166,7 +166,7 @@ import UniformTypeIdentifiers
     if type == .leftMouseDown { face.mouseDown(with: event) } else { face.mouseUp(with: event) }
   }
   let editor = panel.editor!
-  precondition(!panel.visible && editor.title == "截屏")
+  precondition(!panel.visible && editor.title == tr(.screenshot))
   if let v = editor.contentView {
     v.layoutSubtreeIfNeeded()
     let bitmap = v.bitmapImageRepForCachingDisplay(in: v.bounds)!

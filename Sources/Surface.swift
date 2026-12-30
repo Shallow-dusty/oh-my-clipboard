@@ -142,15 +142,17 @@ struct ContentPreview: View {
   }
 }
 extension Clip {
-  var hint: String {
+  @MainActor var hint: String {
     let minutes = max(0, Int(-when.timeIntervalSinceNow / 60))
     let ago =
       minutes < 1
-      ? "刚刚"
+      ? tr(.now)
       : minutes < 60
-        ? "\(minutes) 分钟前"
-        : minutes < 1440 ? "\(minutes/60) 小时前" : when.formatted(.dateTime.month().day())
-    return origin + " · " + ago
+        ? tr(.minutes, minutes)
+        : minutes < 1440
+          ? tr(.hours, minutes / 60)
+          : when.formatted(.dateTime.month().day().locale(Interface.shared.locale))
+    return displayOrigin + " · " + ago
   }
 }
 struct DetailView: View {
@@ -162,9 +164,9 @@ struct DetailView: View {
       VStack(alignment: .leading, spacing: 12) {
         HStack {
           Mark(c: item)
-          Text(item.alias ?? item.origin).font(.headline).lineLimit(1)
+          Text(item.alias ?? item.displayOrigin).font(.headline).lineLimit(1)
           Spacer()
-          Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file))
+          Text(item.formattedSize)
             .foregroundStyle(.secondary).font(.caption)
         }
         if item.image || item.colorSample != nil {
@@ -182,14 +184,14 @@ struct Welcome: View {
     VStack(spacing: 15) {
       Image(systemName: "clipboard").font(.system(size: 36, weight: .light)).foregroundStyle(.tint)
       Text("OhMyClipboard").font(.title2.bold())
-      Text("在输入处按 ⌃⌘V，点一下取回文字或截图。").font(.body)
-      Text("开始记录会注册快捷键，收集之后复制的内容。\n普通历史退出即清空。置顶与收藏以明文保存在本机。\n默认只复制，可从菜单栏开启单击自动粘贴。")
+      Text(tr(.welcomeLine)).font(.body)
+      Text(tr(.welcomeInfo))
         .multilineTextAlignment(.center).lineSpacing(3).font(.callout).foregroundStyle(.secondary)
       HStack(spacing: 12) {
-        Button("退出") { shelf.onQuit?() }
-        Button("仅查看收藏") { shelf.onAccept?(false) }
-        Button("开始记录") { shelf.onAccept?(true) }.buttonStyle(.glassProminent)
-      }.controlSize(.large).buttonStyle(.glass)
+        Button(tr(.quitShort)) { shelf.onQuit?() }
+        Button(tr(.favoritesOnly)) { shelf.onAccept?(false) }
+        Button(tr(.start)) { shelf.onAccept?(true) }.buttonStyle(.borderedProminent)
+      }.controlSize(.large).buttonStyle(.bordered)
     }.padding(20)
   }
 }
@@ -213,28 +215,37 @@ struct QuickSettings: View {
     VStack(spacing: 0) {
       Form {
         Section {
-          Toggle("在菜单栏显示", isOn: $shelf.showsMenuBar)
+          LanguagePicker(shelf: shelf)
+          Toggle(tr(.menuIcon), isOn: $shelf.showsMenuBar)
         } footer: {
-          Text("隐藏图标不会停用快捷键。从启动台重新打开 OhMyClipboard 即可回到设置。")
+          Text(tr(.menuIconHint))
         }
         Section {
-          Toggle("显示截图浮窗", isOn: $shelf.showScreenshotThumbnail)
-          Text("系统截图复制到剪贴板后，在右下角显示 5 秒。").font(.caption).foregroundStyle(.secondary)
+          Toggle(tr(.shotToggle), isOn: $shelf.showScreenshotThumbnail)
+          Text(tr(.shotToggleHint)).font(.caption).foregroundStyle(.secondary)
         }
-        Section("主题") {
+        Section(tr(.appearance)) {
           AppearancePicker(shelf: shelf)
-          Picker("收藏夹布局", selection: $shelf.boardLayout) {
+          Picker(tr(.favoritesLayout), selection: $shelf.boardLayout) {
             ForEach(BoardLayout.allCases) { layout in Text(layout.label).tag(layout) }
           }.pickerStyle(.segmented)
-          if shelf.theme == .glass { Toggle("清透玻璃", isOn: $shelf.clearGlass) }
+          if shelf.theme == .glass {
+            Picker(tr(.material), selection: $shelf.clearGlass) {
+              Text(tr(.standardStyle)).tag(false)
+              Text(tr(.clearStyle)).tag(true)
+            }.pickerStyle(.segmented)
+          }
         }
       }.formStyle(.grouped)
       HStack {
-        Button("退出 OhMyClipboard") { shelf.onQuit?() }
+        Button(tr(.quit)) { shelf.onQuit?() }
         Spacer()
-        if shelf.positionSaved { Button("恢复跟随鼠标") { shelf.onResetPosition?() } }
-        Button("全部菜单…", action: showMenu)
+        if shelf.positionSaved {
+          Button(tr(.resetPositionShort)) { shelf.onResetPosition?() }.help(tr(.resetPositionHint))
+        }
+        Button(tr(.fullMenu), action: showMenu)
       }.padding(.horizontal, 20).padding(.bottom, 18)
-    }.frame(width: 448, height: 532).background(Color(nsColor: .windowBackgroundColor))
+    }.frame(width: 478, height: 592).background(Color(nsColor: .windowBackgroundColor)).environment(
+      \.locale, Interface.shared.locale)
   }
 }

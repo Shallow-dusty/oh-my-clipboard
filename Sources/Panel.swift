@@ -76,7 +76,7 @@ struct PanelView: View {
         Image(systemName: "magnifyingglass")
           .font(.system(size: 17, weight: .medium))
           .foregroundStyle(shelf.query.isEmpty ? Color.secondary : shelf.theme.accent)
-        TextField(shelf.board ? "搜索收藏" : "搜索剪贴板", text: $shelf.query)
+        TextField(tr(shelf.board ? .searchFavorites : .searchHistory), text: $shelf.query)
           .textFieldStyle(.plain).font(.system(size: 16)).focused($focus, equals: .search)
           .disabled(shelf.editing).onSubmit { shelf.choose() }
         if !shelf.query.isEmpty {
@@ -87,7 +87,7 @@ struct PanelView: View {
             Image(systemName: "xmark.circle.fill").font(.system(size: 14)).frame(
               width: 24, height: 24)
           }
-          .buttonStyle(GlassTool(stretch: false)).accessibilityLabel("清除搜索")
+          .buttonStyle(GlassTool(stretch: false)).accessibilityLabel(tr(.clearSearch))
           .transition(
             reduced ? .opacity : .scale(scale: 0.42, anchor: .trailing).combined(with: .opacity))
         }
@@ -129,9 +129,9 @@ struct PanelView: View {
         HStack(spacing: 4) {
           Text(
             shelf.board && shelf.scope == "收藏"
-              ? "全部收藏"
-              : shelf.scope == "最近" ? "全部记录" : String(Shelf.scopeTitle(shelf.scope).prefix(8))
-          ).lineLimit(1)
+              ? tr(.allFavorites)
+              : shelf.scope == "最近" ? tr(.allHistory) : Shelf.scopeTitle(shelf.scope)
+          ).lineLimit(1).truncationMode(.tail).frame(maxWidth: 150, alignment: .leading)
           Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
         }.font(.system(size: 12, weight: .semibold))
       }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
@@ -148,13 +148,13 @@ struct PanelView: View {
             shelf.turnPage(-1)
           } label: {
             Image(systemName: "chevron.left")
-          }.buttonStyle(GlassTool()).disabled(n == 0).accessibilityLabel("上一页")
+          }.buttonStyle(GlassTool()).disabled(n == 0).accessibilityLabel(tr(.previousPage))
           Text("\(n+1) / \(count)").monospacedDigit()
           Button {
             shelf.turnPage(1)
           } label: {
             Image(systemName: "chevron.right")
-          }.buttonStyle(GlassTool()).disabled(n + 1 >= count).accessibilityLabel("下一页")
+          }.buttonStyle(GlassTool()).disabled(n + 1 >= count).accessibilityLabel(tr(.nextPage))
         }
       } else {
         ForEach(["图片", "链接", Shelf.pinnedScope], id: \.self) { s in
@@ -166,7 +166,7 @@ struct PanelView: View {
               .symbolVariant(shelf.scope == s ? .fill : .none)
           }.buttonStyle(GlassTool(selected: shelf.scope == s)).help(Shelf.scopeTitle(s))
             .accessibilityAddTraits(shelf.scope == s ? .isSelected : [])
-            .accessibilityLabel("筛选" + Shelf.scopeTitle(s))
+            .accessibilityLabel(tr(.filter, Shelf.scopeTitle(s)))
         }
       }
       Divider().frame(height: 14)
@@ -177,17 +177,21 @@ struct PanelView: View {
   @ViewBuilder var editor: some View {
     HStack(spacing: 10) {
       if let id = shelf.naming {
-        TextField("收藏名称", text: $shelf.nickname).textFieldStyle(.roundedBorder).focused(
+        TextField(tr(.nameField), text: $shelf.nickname).textFieldStyle(.roundedBorder).focused(
           $focus, equals: .edit
-        ).onSubmit { shelf.name(id) }
-        Button("保存") { shelf.name(id) }
+        ).onSubmit { shelf.name(id) }.help(tr(.nameTip))
+        Button(
+          tr(shelf.items.contains(where: { $0.id == id && $0.starred }) ? .save : .saveFavorite)
+        ) { shelf.name(id) }.disabled(
+          shelf.nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !shelf.items.contains(where: { $0.id == id && $0.starred }))
       } else if let id = shelf.addTo {
-        TextField("新建分组", text: $shelf.folder).textFieldStyle(.roundedBorder).focused(
+        TextField(tr(.newGroupField), text: $shelf.folder).textFieldStyle(.roundedBorder).focused(
           $focus, equals: .edit
         ).onSubmit { shelf.toggleFolder(id, shelf.folder) }
-        Button("加入") { shelf.toggleFolder(id, shelf.folder) }
+        Button(tr(.createAndAdd)) { shelf.toggleFolder(id, shelf.folder) }
       }
-      Button("取消") { shelf.cancelEdits() }
+      Button(tr(.cancel)) { shelf.cancelEdits() }
     }.padding(.horizontal, 17).frame(height: shelf.reel ? 32 : 36)
   }
   var empty: some View {
@@ -198,56 +202,106 @@ struct PanelView: View {
       ).font(.system(size: 32, weight: .light)).foregroundStyle(.secondary)
       Text(
         !shelf.query.isEmpty
-          ? "没有找到匹配项"
+          ? tr(.noMatch)
           : shelf.board
-            ? "还没有收藏" : shelf.scope != "最近" ? "暂无此类记录" : shelf.paused ? "记录已暂停" : "还没有复制内容"
+            ? tr(.emptyFavorites)
+            : shelf.scope != "最近"
+              ? tr(.emptyFilter) : shelf.paused ? tr(.paused) : tr(.emptyHistory)
       ).font(.headline)
       if !shelf.query.isEmpty || shelf.groups.contains(shelf.scope)
         || (!shelf.board && shelf.scope != "最近")
       {
-        Button("清除筛选") {
+        Button(tr(.clearFilter)) {
           shelf.query = ""
           shelf.filter(shelf.board ? "收藏" : "最近")
         }.foregroundStyle(.tint)
       } else if shelf.board {
-        Text("点记录旁的书签即可收藏。").foregroundStyle(.secondary)
+        Text(tr(.favoriteHint)).foregroundStyle(.secondary)
       } else if !shelf.paused {
-        Text("新复制的文字和截图会出现在这里。").foregroundStyle(.secondary)
+        Text(tr(.copyHint)).foregroundStyle(.secondary)
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
   @ViewBuilder func actions(_ c: Clip) -> some View {
-    Button("只复制") { shelf.onPaste?(c, true) }
-    Button("快速查看") {
+    Button {
+      shelf.onPaste?(c, true)
+    } label: {
+      Label(tr(shelf.canPaste(c) ? .copyOnly : .copyToClipboard), systemImage: "doc.on.doc")
+    }
+    Button {
       shelf.selected = c.id
-      shelf.preview = c.id
+      shelf.preview = shelf.preview == c.id ? nil : c.id
+    } label: {
+      Label(
+        tr(shelf.preview == c.id ? .closePreview : .previewItem),
+        systemImage: shelf.preview == c.id ? "eye.slash" : "eye")
     }
     Divider()
-    Button(c.pinned ? "取消置顶" : "置顶") { shelf.edit(c.id) { $0.pinned.toggle() } }
-    Button(c.starred ? "取消收藏并移出分组" : "收藏") { shelf.requestFavorite(c.id) }
-    Button("命名并收藏…") {
+    Button {
+      shelf.pin(c.id)
+    } label: {
+      Label(tr(c.pinned ? .unpin : .pin), systemImage: c.pinned ? "pin.slash" : "pin")
+    }
+    Button {
+      shelf.requestFavorite(c.id)
+    } label: {
+      Label(c.favoriteAction, systemImage: c.starred ? "bookmark.slash" : "bookmark")
+    }
+    Button {
       shelf.nickname = c.alias ?? ""
       shelf.naming = c.id
+    } label: {
+      Label(c.nameAction, systemImage: "pencil")
     }
-    Menu("收藏分组") {
-      ForEach(shelf.groups, id: \.self) { g in
-        Button((c.folders.contains(g) ? "✓  " : "") + Shelf.scopeTitle(g)) {
-          shelf.toggleFolder(c.id, g)
+    Menu {
+      if !shelf.groups.isEmpty {
+        Text(tr(.multiGroup))
+        ForEach(shelf.groups, id: \.self) { group in
+          Toggle(
+            Shelf.scopeTitle(group),
+            isOn: Binding(
+              get: { c.folders.contains(group) },
+              set: { enabled in
+                if enabled != c.folders.contains(group) { shelf.toggleFolder(c.id, group) }
+              }))
         }
+        Divider()
       }
-      Button("新建分组…") {
+      Button {
         shelf.folder = ""
         shelf.addTo = c.id
+      } label: {
+        Label(tr(.newGroup), systemImage: "folder.badge.plus")
       }
+    } label: {
+      Label(tr(c.starred ? .manageGroups : .favoriteAndGroup), systemImage: "folder")
     }
-    Menu("设为收藏快捷位") {
-      ForEach(1...9, id: \.self) { n in
-        Button((c.dialSlot == n ? "✓  " : "") + "⌘\(n)") { shelf.reserve(c.id, at: n) }
+    Menu {
+      Text(tr(.shortcutScope))
+      ForEach(1...9, id: \.self) { number in
+        Button {
+          shelf.reserve(c.id, at: number)
+        } label: {
+          if c.dialSlot == number {
+            Label("⌘\(number)", systemImage: "checkmark")
+          } else {
+            Text(shelf.slotLabel(number))
+          }
+        }
       }
-      if c.dialSlot != nil { Button("释放快捷位") { shelf.reserve(c.id, at: nil) } }
+      if let n = c.dialSlot {
+        Divider()
+        Button(tr(.removeShortcut, n)) { shelf.reserve(c.id, at: nil) }
+      }
+    } label: {
+      Label(tr(c.starred ? .assignShortcut : .favoriteAndAssign), systemImage: "keyboard")
     }
     Divider()
-    Button("删除…", role: .destructive) { shelf.removeRequest(c.id) }
+    Button(role: .destructive) {
+      shelf.removeRequest(c.id)
+    } label: {
+      Label(tr(c.starred ? .deleteSaved : .deleteItem), systemImage: "trash")
+    }
   }
   func entry<V: View>(_ c: Clip, @ViewBuilder content: () -> V) -> some View {
     Button {
@@ -258,7 +312,7 @@ struct PanelView: View {
     }
     .buttonStyle(SoftPress()).disabled(shelf.editing)
     .contextMenu { actions(c) }
-    .accessibilityLabel(c.title + "，" + c.origin)
+    .accessibilityLabel(c.title + " · " + c.displayOrigin)
     .onHover { inside in
       if inside && !shelf.editing {
         hovered = c.id
@@ -335,7 +389,7 @@ struct PanelView: View {
               FilmTile(
                 clip: c, selected: shelf.selected == c.id, hovered: hovered == c.id)
             }
-            .accessibilityHint(i < 9 ? "⌘\(i+1) 取用" : "")
+            .accessibilityHint(i < 9 ? "⌘\(i+1)" : "")
             .overlay(alignment: .bottomTrailing) { tools(c, compact: true).offset(y: 4) }
             .revealActionsOnHover()
             .id(c.id)
@@ -405,8 +459,7 @@ struct PanelView: View {
     }.id(all.map { $0?.id }).padding(.horizontal, 13).frame(maxHeight: .infinity, alignment: .top)
   }
   private var actionLabel: String {
-    if shelf.sample { return "选取" }
-    return shelf.feedback.hasPrefix("单击粘贴") ? "粘贴" : "复制"
+    tr(shelf.sample ? .select : current.map(shelf.canPaste) == true ? .paste : .copy)
   }
   var footer: some View {
     HStack(spacing: 6) {
@@ -418,14 +471,14 @@ struct PanelView: View {
         Button {
           shelf.onLive?()
         } label: {
-          Label("示例模式", systemImage: "play.circle").padding(.horizontal, 9).frame(height: 29)
-        }.buttonStyle(GlassTool()).help("切换到实际使用")
+          Label(tr(.sample), systemImage: "play.circle").padding(.horizontal, 9).frame(height: 29)
+        }.buttonStyle(GlassTool()).help(tr(.sampleTip))
       } else {
         Button {
           shelf.onToggle?()
         } label: {
           Label(
-            shelf.paused ? "开始记录" : "暂停记录",
+            tr(shelf.paused ? .resume : .pause),
             systemImage: shelf.paused ? "play.circle.fill" : "pause.circle"
           )
           .contentTransition(reduced ? .identity : .symbolEffect(.replace))
@@ -438,42 +491,45 @@ struct PanelView: View {
           shelf.preview = shelf.preview == nil ? c.id : nil
         } label: {
           Image(systemName: "eye").font(.system(size: 14)).frame(width: 31, height: 29)
-        }.buttonStyle(GlassTool(selected: shelf.preview != nil)).help("快速查看  ⌘Y")
-          .accessibilityLabel("快速查看")
+        }.buttonStyle(GlassTool(selected: shelf.preview != nil)).help(
+          tr(shelf.preview == nil ? .previewItem : .closePreview) + "  ⌘Y"
+        )
+        .accessibilityLabel(tr(.previewItem))
         Menu {
           actions(c)
         } label: {
           Image(systemName: "ellipsis.circle").font(.system(size: 14)).frame(width: 26, height: 28)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().modifier(MenuGleam())
-          .accessibilityLabel("更多操作")
+          .accessibilityLabel(tr(.moreActions))
       }
       Menu {
         ThemeMenu(shelf: shelf)
         if shelf.theme == .glass {
-          Button(shelf.clearGlass ? "使用标准玻璃" : "使用清透玻璃") { shelf.clearGlass.toggle() }
+          GlassStyleMenu(shelf: shelf)
         }
         if shelf.sample {
-          Button("还原示例") { shelf.resetSamples() }
-          Button("开始使用…") { shelf.onLive?() }
+          LanguagePicker(shelf: shelf)
+          Button(tr(.resetDemo)) { shelf.resetSamples() }
+          Button(tr(.live)) { shelf.onLive?() }
         }
         Divider()
-        Button("退出 OhMyClipboard") { shelf.onQuit?() }
+        Button(tr(.quit)) { shelf.onQuit?() }
       } label: {
         Image(systemName: "gearshape").font(.system(size: 14)).frame(width: 26, height: 28)
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().modifier(MenuGleam())
-        .accessibilityLabel("设置")
+        .accessibilityLabel(tr(.settings))
       if current != nil {
         Divider().frame(height: 14).padding(.horizontal, 3)
         Button {
           shelf.choose(NSEvent.modifierFlags.contains(.option))
         } label: {
           HStack(spacing: 6) {
-            Text(actionLabel).fontWeight(.semibold)
+            Text(actionLabel).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.85)
             Image(systemName: "return").font(.system(size: 10, weight: .semibold))
           }.frame(width: 72, height: 29).contentShape(Capsule())
         }.buttonStyle(GlassTool(selected: true, raised: true))
           .disabled(shelf.editing)
-          .help("取用选中内容 · ⌥ 点击只复制")
+          .help(current.map(shelf.canPaste) == true ? tr(.pasteTip) : tr(.copyToClipboard))
       }
     }.font(.system(size: 12)).padding(.horizontal, 13).frame(height: shelf.reel ? 37 : 43)
   }
